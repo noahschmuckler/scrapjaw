@@ -1,4 +1,4 @@
-import { COLS, ROWS, FLAG_ANCHOR, World } from './world';
+import { COLS, FLAG_ANCHOR, ROWS, World } from './world';
 
 const N = COLS * ROWS;
 
@@ -45,7 +45,9 @@ export class Collapse {
       visited.fill(0);
       this.head = this.tail = 0;
       for (let i = 0; i < N; i++) {
-        if (mat[i] !== 0 && flags[i] & FLAG_ANCHOR) {
+        // The first and last rows are the edges of the streamed window: whatever crosses them
+        // is held up by structure we cannot see, so they count as anchors too.
+        if (mat[i] !== 0 && (flags[i] & FLAG_ANCHOR || i < COLS || i >= N - COLS)) {
           visited[i] = 1;
           queue[this.tail++] = i;
         }

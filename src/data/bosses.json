@@ -1,0 +1,47 @@
+[
+ {
+  "id": "haulmother",
+  "name": "HAULMOTHER",
+  "signature": "launcher",
+  "legend": {
+   "H": "hullblock",
+   "P": "plating",
+   "G": "glass",
+   "F": "fuel",
+   "A": "armor",
+   "S": "shieldgen",
+   "B": "bay",
+   "T": "turret",
+   "C": "bosscore"
+  },
+  "rows": [
+   "....HHHHHHHHHHHHHHHH....",
+   "..HHHPPPPPPPPPPPPPPHHH..",
+   ".HHPPPFPPPHHHHPPPFPPPHH.",
+   "HHPPGGPPPHAAAAHPPPGGPPHH",
+   "HSPPGGPPHHACCAHHPPGGPPSH",
+   "HPPPPPPPHHACCAHHPPPPPPPH",
+   "HPHPPBPPPHA..AHPPPBPPHPH",
+   ".PHHPBPHHHT..THHHPBPHHP.",
+   "...AA.AAAA....AAAA.AA..."
+  ],
+  "coreHp": 150,
+  "hpPerThreat": 1.25,
+  "phases": [
+   {
+    "bayPeriod": 250,
+    "gunPeriod": 170
+   },
+   {
+    "bayPeriod": 190,
+    "gunPeriod": 140
+   },
+   {
+    "bayPeriod": 120,
+    "gunPeriod": 100,
+    "burstPeriod": 150,
+    "burstCount": 10
+   }
+  ]
+ }
+]

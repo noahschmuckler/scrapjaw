@@ -14,11 +14,23 @@ export interface Button {
 export const BUTTONS: Button[] = [
   { id: 'vac', x: 234, y: 404, r: 24, label: 'VAC', touchOnly: true },
   { id: 'smash', x: 194, y: 448, r: 21, label: 'SMASH', touchOnly: true },
-  { id: 'new', x: 14, y: 30, r: 10, label: 'NEW', touchOnly: false },
-  { id: 'dbg', x: 38, y: 30, r: 10, label: 'DBG', touchOnly: false },
-  { id: 'snd', x: 232, y: 30, r: 10, label: 'SND', touchOnly: false },
-  { id: 'auto', x: 256, y: 30, r: 10, label: 'AUTO', touchOnly: false },
+  { id: 'new', x: 14, y: 28, r: 10, label: 'NEW', touchOnly: false },
+  { id: 'dbg', x: 38, y: 28, r: 10, label: 'DBG', touchOnly: false },
+  { id: 'snd', x: 232, y: 28, r: 10, label: 'SND', touchOnly: false },
+  { id: 'auto', x: 256, y: 28, r: 10, label: 'AUTO', touchOnly: false },
 ];
+
+/** HUD graft icons, one per slot: tap to set Mend focus. */
+export const ICON = { x0: 85, y: 20, size: 15, gap: 17 };
+export const iconX = (slot: number): number => ICON.x0 + slot * ICON.gap;
+
+/** Swap prompt cards: one per graft that could be replaced, then KEEP. slot -1 = decline. */
+export function swapCards(slots: number[]): { slot: number; x: number; y: number; w: number; h: number }[] {
+  const all = [...slots, -1];
+  const w = 54, h = 46, gap = 8;
+  const x0 = (VIEW_W - (all.length * w + (all.length - 1) * gap)) / 2;
+  return all.map((slot, k) => ({ slot, x: Math.round(x0 + k * (w + gap)), y: 214, w, h }));
+}
 
 const STICK_RADIUS = 26;
 
@@ -26,16 +38,22 @@ const STICK_RADIUS = 26;
 export class InputManager {
   private keys = new Set<string>();
   private smashQueued = false;
-  private resetQueued = false;
-  private padSmashHeld = false;
-  private padResetHeld = false;
+  private slotQueued = -1;
+  private declineQueued = false;
+  private padHeld: boolean[] = [];
 
   touchSeen = false;
   autoFire = false;
   stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
   held = new Map<number, Button['id']>();
+  /** Set by the game each frame: slots on offer in a swap prompt, or null. */
+  swapSlots: number[] | null = null;
+  /** Occupied graft slots, for gamepad focus cycling. */
+  occupied: number[] = [];
+  focus = -1;
 
   onToggle: (id: 'dbg' | 'snd') => void = () => {};
+  onRestart: () => void = () => {};
   /** Fired on every user gesture (browsers only start audio from one). */
   onGesture: () => void = () => {};
 
@@ -46,10 +64,12 @@ export class InputManager {
       const k = e.key.toLowerCase();
       this.keys.add(k);
       if (k === 'l') this.smashQueued = true;
-      else if (k === 'r') this.resetQueued = true;
+      else if (k === 'r') this.onRestart();
       else if (k === 'f') this.autoFire = !this.autoFire;
       else if (k === '`' || k === 'f3') this.onToggle('dbg');
       else if (k === 'm') this.onToggle('snd');
+      else if (k >= '1' && k <= '6') this.slotQueued = Number(k) - 1;
+      else if (k === 'x' || k === 'escape') this.declineQueued = true;
       if (k.startsWith('arrow') || k === ' ' || k === 'f3') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -76,17 +96,34 @@ export class InputManager {
       this.autoFire = true;
     }
     const p = this.toView(e.clientX, e.clientY);
+    if (this.swapSlots) {
+      for (const c of swapCards(this.swapSlots)) {
+        if (p.x >= c.x && p.x < c.x + c.w && p.y >= c.y && p.y < c.y + c.h) {
+          if (c.slot < 0) this.declineQueued = true;
+          else this.slotQueued = c.slot;
+          return;
+        }
+      }
+    }
+    if (p.y >= ICON.y - 3 && p.y < ICON.y + ICON.size + 5) {
+      for (let s = 0; s < 6; s++) {
+        if (p.x >= iconX(s) - 1 && p.x < iconX(s) + ICON.gap - 1) {
+          this.slotQueued = s;
+          return;
+        }
+      }
+    }
     for (const b of BUTTONS) {
       if (b.touchOnly && !this.touchSeen) continue;
       if (Math.hypot(p.x - b.x, p.y - b.y) > b.r + 5) continue;
       if (b.id === 'vac') this.held.set(e.pointerId, 'vac');
       else if (b.id === 'smash') this.smashQueued = true;
-      else if (b.id === 'new') this.resetQueued = true;
+      else if (b.id === 'new') this.onRestart();
       else if (b.id === 'auto') this.autoFire = !this.autoFire;
       else this.onToggle(b.id);
       return;
     }
-    // Anywhere else: a floating stick under the thumb (left half on touch; mouse can drag anywhere).
+    // Anywhere else: a floating stick under the thumb (left side on touch; mouse can drag anywhere).
     if (!this.stick && (!touch || p.x < VIEW_W * 0.6) && p.y > 44) {
       this.stick = { id: e.pointerId, ox: p.x, oy: p.y, x: 0, y: 0 };
     }
@@ -120,6 +157,14 @@ export class InputManager {
     return false;
   }
 
+  /** True on the frame a gamepad button goes down. */
+  private padEdge(pad: Gamepad, i: number): boolean {
+    const now = !!pad.buttons[i]?.pressed;
+    const was = this.padHeld[i];
+    this.padHeld[i] = now;
+    return now && !was;
+  }
+
   /** Build the Input for one sim step. Edge-triggered actions are consumed here. */
   poll(): Input {
     const k = this.keys;
@@ -148,17 +193,25 @@ export class InputManager {
       if (dx || dy) (mx = dx), (my = dy);
       fire = fire || !!pad.buttons[7]?.pressed || !!pad.buttons[0]?.pressed;
       vacuum = vacuum || !!pad.buttons[6]?.pressed;
-      const b = !!pad.buttons[1]?.pressed;
-      if (b && !this.padSmashHeld) this.smashQueued = true;
-      this.padSmashHeld = b;
-      const st = !!pad.buttons[9]?.pressed;
-      if (st && !this.padResetHeld) this.resetQueued = true;
-      this.padResetHeld = st;
+      if (this.padEdge(pad, 1)) this.smashQueued = true;
+      if (this.padEdge(pad, 9)) this.onRestart();
+      if (this.padEdge(pad, 2)) this.declineQueued = true;
+      // Bumpers: step Mend focus through the grafts, or pick the left/right option in a swap prompt.
+      const lb = this.padEdge(pad, 4), rb = this.padEdge(pad, 5);
+      if (lb || rb) {
+        const pool = this.swapSlots ?? this.occupied;
+        if (this.swapSlots) this.slotQueued = pool[rb ? pool.length - 1 : 0];
+        else if (pool.length) {
+          const at = pool.indexOf(this.focus);
+          this.slotQueued = pool[(at + (rb ? 1 : pool.length - 1) + (at < 0 && !rb ? 1 : 0)) % pool.length];
+        }
+      }
     }
 
-    const out: Input = { mx, my, fire, vacuum, smash: this.smashQueued, reset: this.resetQueued };
+    const out: Input = { mx, my, fire, vacuum, smash: this.smashQueued, slot: this.slotQueued, decline: this.declineQueued };
     this.smashQueued = false;
-    this.resetQueued = false;
+    this.slotQueued = -1;
+    this.declineQueued = false;
     return out;
   }
 }

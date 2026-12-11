@@ -1,0 +1,37 @@
+[
+ {
+  "id": "drone",
+  "behavior": "drone",
+  "hp": 2,
+  "radius": 4,
+  "speed": 0.9,
+  "fireInterval": 130,
+  "scrap": 1,
+  "cellChance": 0.25,
+  "tonnage": 20
+ },
+ {
+  "id": "rammer",
+  "behavior": "rammer",
+  "hp": 4,
+  "radius": 5,
+  "speed": 3.2,
+  "scrap": 2,
+  "cellChance": 0.4,
+  "tonnage": 40
+ },
+ {
+  "id": "bomb",
+  "behavior": "bomb",
+  "hp": 3,
+  "radius": 5,
+  "speed": 0.7,
+  "scrap": 2,
+  "cellChance": 0.2,
+  "tonnage": 30,
+  "blast": {
+   "radius": 3,
+   "damage": 5
+  }
+ }
+]

@@ -9,13 +9,22 @@ const STEP_MS = 1000 / 60;
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const renderer = new Renderer(canvas);
-const fx = new Fx();
 const sfx = new Sfx();
+let fx = new Fx();
 
-// Seed: "#seed-1234" in the URL replays that exact tower sequence; otherwise pick one.
+// Seed: "#seed-1234" in the URL replays that exact run; otherwise pick one.
 const m = /^#seed-(\d+)$/.exec(location.hash);
-const seed = m ? Number(m[1]) >>> 0 : (Math.random() * 0xffffffff) >>> 0;
-const sim = new Sim(seed);
+const newSeed = () => (Math.random() * 0xffffffff) >>> 0;
+let sim = new Sim(m ? Number(m[1]) >>> 0 : newSeed());
+
+const hooks = window as unknown as Record<string, unknown>;
+function begin(): void {
+  fx = new Fx();
+  fx.banner = { text: 'SECTOR 1', sub: 'ORBITAL SLUMS', life: 170 };
+  renderer.reset();
+  // Handy for poking at the sim from the console.
+  hooks.scrapjaw = { sim, fx, input };
+}
 
 // Integer scaling only, measured in device pixels so the art stays crisp on any DPR.
 function fit(): void {
@@ -37,6 +46,11 @@ input.onToggle = (id) => {
   if (id === 'dbg') dbg.on = !dbg.on;
   else sfx.muted = !sfx.muted;
 };
+input.onRestart = () => {
+  sim = new Sim(newSeed());
+  begin();
+};
+begin();
 
 let last = performance.now();
 let acc = 0;
@@ -56,6 +70,9 @@ function frame(now: number): void {
     if (fx.hitstop > 0) {
       fx.hitstop--; // hit-stop: the sim holds its breath, effects keep moving
     } else {
+      input.swapSlots = sim.swap ? sim.swap.slots : null;
+      input.focus = sim.ship.mendFocus;
+      input.occupied = sim.ship.grafts.map((g, i) => (g ? i : -1)).filter((i) => i >= 0);
       const t0 = performance.now();
       sim.step(input.poll());
       dbg.simMs += (performance.now() - t0 - dbg.simMs) * 0.1;
@@ -70,6 +87,3 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-
-// Handy for poking at the sim from the console.
-(window as unknown as Record<string, unknown>).scrapjaw = { sim, fx, input };

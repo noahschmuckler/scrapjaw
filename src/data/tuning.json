@@ -23,7 +23,10 @@
     "collectRadius": 5,
     "debrisLife": 360
   },
-  "cargo": { "maxScrap": 99, "meterMax": 100 },
+  "cargo": {
+    "maxScrap": 99,
+    "meterMax": 100
+  },
   "slab": {
     "gravity": 0.15,
     "maxSpeed": 7,
@@ -37,6 +40,48 @@
     "impactScale": 0.8,
     "rattleMass": 4
   },
-  "havoc": { "decayFrames": 180, "breaksPerStep": 15, "maxMult": 9 },
-  "budgets": { "maxDebris": 1500, "collapseNodesPerStep": 4000 }
+  "havoc": {
+    "decayFrames": 180,
+    "breaksPerStep": 15,
+    "maxMult": 9
+  },
+  "budgets": {
+    "maxDebris": 1500,
+    "collapseNodesPerStep": 4000
+  },
+  "run": {
+    "scrollSpeed": 0.4,
+    "flowFrames": 3600,
+    "legsPerSector": 3,
+    "bossGapRows": 34,
+    "firstWaveFrames": 500,
+    "waveMin": 480,
+    "waveMax": 840,
+    "rammerEvery": 3
+  },
+  "graft": {
+    "baseDurability": 100,
+    "stressBase": 10,
+    "stressPerThreat": 3,
+    "mendScrap": 20,
+    "mendAmount": 12,
+    "huskFrames": 480,
+    "reattachFraction": 0.25,
+    "pickupFrames": 720,
+    "cacheFrames": 600,
+    "swapTimeoutFrames": 360,
+    "slowMoDivisor": 5,
+    "breakBlast": {
+      "radius": 2,
+      "damage": 3
+    },
+    "crushStressMul": 3,
+    "pinnedFrames": 30
+  },
+  "enemy": {
+    "bulletSpeed": 1.5,
+    "hpPerThreat": 1.18,
+    "turretPeriod": 170,
+    "turretWarn": 36
+  }
 }

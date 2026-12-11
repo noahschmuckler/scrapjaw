@@ -1,0 +1,164 @@
+{
+ "rarities": [
+  {
+   "id": "junk",
+   "name": "JUNK",
+   "color": "6",
+   "durability": 0.5,
+   "intervalMul": 1.3,
+   "huskScrap": 6
+  },
+  {
+   "id": "standard",
+   "name": "STANDARD",
+   "color": "8",
+   "durability": 1,
+   "intervalMul": 1,
+   "huskScrap": 10
+  },
+  {
+   "id": "tuned",
+   "name": "TUNED",
+   "color": "l",
+   "durability": 1.25,
+   "intervalMul": 0.9,
+   "huskScrap": 16
+  },
+  {
+   "id": "abomination",
+   "name": "ABOMINATION",
+   "color": "i",
+   "durability": 1.5,
+   "intervalMul": 1,
+   "huskScrap": 30
+  }
+ ],
+ "grafts": [
+  {
+   "id": "vulcan",
+   "name": "VULCAN POD",
+   "slot": "wing",
+   "role": "Rapid low-damage stream",
+   "wear": {
+    "model": "fire",
+    "per": 30
+   },
+   "weapon": {
+    "kind": "bullet",
+    "interval": 5,
+    "damage": 1,
+    "speed": 7,
+    "count": 1,
+    "spread": 0.04,
+    "life": 80
+   }
+  },
+  {
+   "id": "scatter",
+   "name": "SCATTER MAW",
+   "slot": "nose",
+   "role": "Short-range shotgun, strong vs cells",
+   "wear": {
+    "model": "fire",
+    "per": 5
+   },
+   "weapon": {
+    "kind": "bullet",
+    "interval": 26,
+    "damage": 1,
+    "speed": 6,
+    "count": 6,
+    "spread": 0.45,
+    "life": 16
+   }
+  },
+  {
+   "id": "mortar",
+   "name": "MORTAR RACK",
+   "slot": "flank",
+   "role": "Arcing bombs, area cell damage",
+   "wear": {
+    "model": "fire",
+    "per": 3
+   },
+   "weapon": {
+    "kind": "lob",
+    "interval": 55,
+    "damage": 2,
+    "speed": 5.2,
+    "count": 1,
+    "spread": 0.06,
+    "life": 120,
+    "blast": {
+     "radius": 2,
+     "damage": 4
+    }
+   }
+  },
+  {
+   "id": "ram",
+   "name": "WRECKING RAM",
+   "slot": "nose",
+   "role": "Smash hits harder, shorter cooldown, breaks armor",
+   "wear": {
+    "model": "pulse",
+    "amount": 3
+   },
+   "mods": {
+    "ramPower": 12,
+    "smashCooldownMul": 0.6
+   }
+  },
+  {
+   "id": "magnet",
+   "name": "MAGNET COIL",
+   "slot": "flank",
+   "role": "Bigger vacuum radius",
+   "wear": {
+    "model": "tick",
+    "per": 360
+   },
+   "mods": {
+    "vacuumRangeMul": 1.6,
+    "passiveRadiusMul": 2
+   }
+  },
+  {
+   "id": "plate",
+   "name": "PLATE RACK",
+   "slot": "aft",
+   "role": "Soaks 50% of Stress aimed at other grafts",
+   "wear": {
+    "model": "stress",
+    "stressMul": 2
+   },
+   "mods": {
+    "soak": 0.5
+   }
+  },
+  {
+   "id": "launcher",
+   "name": "CONTAINER LAUNCHER",
+   "slot": "wing",
+   "role": "Heavy lobbed shots",
+   "signatureOf": "haulmother",
+   "wear": {
+    "model": "fire",
+    "per": 2
+   },
+   "weapon": {
+    "kind": "lob",
+    "interval": 75,
+    "damage": 3,
+    "speed": 5.6,
+    "count": 1,
+    "spread": 0.03,
+    "life": 120,
+    "blast": {
+     "radius": 3,
+     "damage": 7
+    }
+   }
+  }
+ ]
+}

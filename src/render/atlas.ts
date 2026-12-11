@@ -20,7 +20,7 @@ export function blit(ctx: CanvasRenderingContext2D, rows: string[], x: number, y
 }
 
 export interface Atlas {
-  /** Row = material index, column = damage stage (0 pristine, 1 under 66%, 2 under 33%). */
+  /** Row = material index, column = damage stage (0 pristine, 1 under 66%, 2 under 33%), then a white silhouette. */
   tiles: HTMLCanvasElement;
   sprites: Record<string, HTMLCanvasElement>;
   /** White silhouettes of each sprite, for hit flashes. */
@@ -28,7 +28,7 @@ export interface Atlas {
 }
 
 export function buildAtlas(): Atlas {
-  const tiles = makeCanvas(24, MATERIALS.length * 8);
+  const tiles = makeCanvas(32, MATERIALS.length * 8);
   const tctx = tiles.getContext('2d')!;
   MATERIALS.forEach((m, mi) => {
     const rows = TILES[m.id];
@@ -37,6 +37,8 @@ export function buildAtlas(): Atlas {
       blit(tctx, rows, stage * 8, mi * 8);
       if (stage > 0) blit(tctx, CRACKS[stage - 1], stage * 8, mi * 8);
     }
+    // Column 3: white silhouette, for telegraph and hit flashes.
+    blit(tctx, rows.map((r) => r.replace(/[^.]/g, '8')), 24, mi * 8);
   });
   const sprites: Record<string, HTMLCanvasElement> = {};
   const flash: Record<string, HTMLCanvasElement> = {};
@@ -47,6 +49,10 @@ export function buildAtlas(): Atlas {
     const f = makeCanvas(c.width, c.height);
     blit(f.getContext('2d')!, rows.map((r) => r.replace(/[^.]/g, '8')), 0, 0);
     flash[name] = f;
+    // Mirrored copy for left-hand graft slots.
+    const m = makeCanvas(c.width, c.height);
+    blit(m.getContext('2d')!, rows.map((r) => [...r].reverse().join('')), 0, 0);
+    sprites[name + '_l'] = m;
   }
   return { tiles, sprites, flash };
 }

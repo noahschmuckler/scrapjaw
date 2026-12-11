@@ -10,6 +10,8 @@ export interface Material {
   blast?: { radius: number; damage: number; fuse: number };
   /** Only Ram (Smash) damage can hurt it. */
   ramOnly?: boolean;
+  /** Cells that do something each step (see sim/occupants.ts). */
+  behavior?: 'turret' | 'bay' | 'shieldgen' | 'core' | 'cache';
 }
 
 export const MATERIALS = data as Material[];
@@ -28,3 +30,8 @@ export const GIRDER = mat('girder');
 export const FUEL = mat('fuel');
 export const REACTOR = mat('reactor');
 export const ARMOR = mat('armor');
+export const TURRET = mat('turret');
+export const BAY = mat('bay');
+export const SHIELDGEN = mat('shieldgen');
+export const BOSSCORE = mat('bosscore');
+export const CACHE = mat('cache');

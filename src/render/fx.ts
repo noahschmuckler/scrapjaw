@@ -41,6 +41,8 @@ export class Fx {
   flashColor = '#ffffff';
   /** Recent ship positions while dashing, for afterimages. */
   trail: { x: number; y: number; life: number }[] = [];
+  /** Big centred announcement (sector, boss warning). */
+  banner: { text: string; sub: string; life: number } | null = null;
   /** Breaks seen in the current sim step. */
   private breaks = 0;
 
@@ -130,9 +132,65 @@ export class Fx {
           this.flashColor = '#ff2e6c';
           this.burst(e.x, e.y, 30, 4, 30, ['#ffffff', '#ff7aa8', '#f1e08a'], 2);
           break;
-        case 'tower':
+        case 'attach': {
+          // Bolting on a graft should feel like a reward.
+          const c = ['#c6cbd9', '#ffffff', '#5ef2ff', '#ff7aa8'][e.rarity];
+          this.rings.push({ x: e.x, y: e.y, r: 2, max: 26, color: c });
+          this.rings.push({ x: e.x, y: e.y, r: 2, max: 14, color: '#ffffff' });
+          this.burst(e.x, e.y, 22, 3, 30, ['#ffffff', c, '#f1e08a'], 2);
+          this.flash = Math.max(this.flash, 0.22);
+          this.flashColor = c;
+          this.hitstop = Math.max(this.hitstop, 4);
+          break;
+        }
+        case 'graftBreak':
+          this.burst(e.x, e.y, 26, 3.5, 30, ['#ffffff', '#ffb347', '#e2622e', '#6b7694'], 2);
+          this.addShake(6);
+          this.hitstop = Math.max(this.hitstop, 5);
           this.flash = Math.max(this.flash, 0.35);
+          this.flashColor = '#ffb347';
+          break;
+        case 'stress':
+          this.burst(e.x, e.y, 9, 2.4, 14, ['#ff2e6c', '#ff7aa8', '#ffffff']);
+          this.addShake(3);
+          this.hitstop = Math.max(this.hitstop, 2);
+          break;
+        case 'mend':
+          for (let k = 0; k < 6; k++) this.spawn(e.x + (Math.random() - 0.5) * 8, e.y, 0, -0.6 - Math.random() * 0.6, 22, k % 2 ? '#7df29a' : '#ffffff');
+          break;
+        case 'huskScrap':
+          this.burst(e.x, e.y, 14, 2, 18, ['#f1e08a', '#c9b37e', '#ffffff'], 2);
+          break;
+        case 'enemyHit':
+          this.spawn(e.x, e.y, 0, 0, 3, '#ffffff', 5);
+          break;
+        case 'enemyDie':
+          this.burst(e.x, e.y, 12, 2.6, 20, ['#ffffff', '#ff7aa8', '#ffb347', '#6b7694'], 2);
+          this.spawn(e.x, e.y, 0, 0, 4, '#ffffff', 9);
+          this.addShake(1.2);
+          break;
+        case 'crate':
+          this.burst(e.x, e.y, 18, 2.6, 28, ['#ffd700', '#ffffff', '#f1e08a'], 2);
+          this.rings.push({ x: e.x, y: e.y, r: 2, max: 20, color: '#ffd700' });
+          break;
+        case 'bossPhase':
+          this.flash = Math.max(this.flash, 0.4);
+          this.flashColor = '#ff2e6c';
+          this.addShake(5);
+          break;
+        case 'bossDie':
+          this.flash = 0.6;
           this.flashColor = '#ffffff';
+          this.addShake(10);
+          this.hitstop = Math.max(this.hitstop, 8);
+          this.burst(e.x, e.y, 60, 5, 50, ['#ffffff', '#ff7aa8', '#ffb347', '#5ef2ff'], 2);
+          break;
+        case 'cache':
+          this.flash = Math.max(this.flash, 0.3);
+          this.flashColor = '#ffd700';
+          break;
+        case 'banner':
+          this.banner = { text: e.text, sub: e.sub, life: 170 };
           break;
       }
     }
@@ -167,6 +225,7 @@ export class Fx {
     this.shake *= 0.86;
     if (this.shake < 0.3) this.shake = 0;
     this.flash *= 0.72;
+    if (this.banner && --this.banner.life <= 0) this.banner = null;
     if (this.flash < 0.02) this.flash = 0;
   }
 }

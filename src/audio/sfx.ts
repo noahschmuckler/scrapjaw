@@ -133,7 +133,84 @@ export class Sfx {
           }
           break;
         case 'shoot':
-          if (this.gate('shoot', 0.05)) this.tone('square', this.vary(760), 380, 0.04, 0.035);
+          if (e.heavy) {
+            if (this.gate('shootH', 0.06)) {
+              this.tone('square', this.vary(240), 90, 0.09, 0.09);
+              this.hiss('lowpass', 1800, 400, 0.07, 0.12);
+            }
+          } else if (this.gate('shoot', 0.05)) this.tone('square', this.vary(760), 380, 0.04, 0.03);
+          break;
+        case 'attach':
+          // The reward cue: a bright rising arpeggio with a clunk underneath. Higher rarity climbs further.
+          this.tone('sine', 120, 60, 0.18, 0.5);
+          this.hiss('bandpass', 2400, 1200, 0.06, 0.3, 2);
+          [523, 659, 784, 1047, 1319, 1568].slice(0, 4 + Math.min(2, e.rarity)).forEach((f, i) => {
+            this.tone('triangle', f, f, 0.16, 0.2, 0.05 + i * 0.055);
+            this.tone('sine', f * 2, f * 2, 0.1, 0.07, 0.05 + i * 0.055);
+          });
+          break;
+        case 'graftBreak':
+          this.hiss('lowpass', 4000, 120, 0.55, 0.9);
+          this.tone('sawtooth', 420, 50, 0.45, 0.35);
+          this.tone('square', 180, 40, 0.5, 0.3, 0.03);
+          [0, 0.08, 0.16].forEach((d) => this.tone('square', this.vary(2100, 0.2), 900, 0.05, 0.1, d));
+          break;
+        case 'stress':
+          this.hiss('bandpass', 1500, 500, 0.12, 0.5, 1.5);
+          this.tone('square', 310, 150, 0.12, 0.2);
+          break;
+        case 'mend':
+          this.tone('sine', 660, 660, 0.08, 0.12);
+          this.tone('sine', 990, 990, 0.12, 0.12, 0.07);
+          break;
+        case 'warn':
+          [0, 0.12, 0.24].forEach((d) => this.tone('square', 1760, 1760, 0.06, 0.12, d));
+          break;
+        case 'huskScrap':
+          [520, 780, 1040].forEach((f, i) => this.tone('triangle', f, f * 1.2, 0.07, 0.14, i * 0.04));
+          break;
+        case 'swapPrompt':
+          this.tone('sine', 880, 440, 0.25, 0.15);
+          break;
+        case 'enemyHit':
+          if (this.gate('ehit', 0.04)) this.tone('square', this.vary(520), 300, 0.03, 0.06);
+          break;
+        case 'enemyDie':
+          if (this.gate('edie', 0.04)) {
+            this.hiss('bandpass', 1400, 300, 0.16, 0.4, 1.2);
+            this.tone('square', this.vary(260), 70, 0.14, 0.16);
+          }
+          break;
+        case 'enemyShoot':
+          if (this.gate('eshoot', 0.05)) this.tone('sawtooth', this.vary(330), 180, 0.08, 0.07);
+          break;
+        case 'telegraph':
+          if (this.gate('tele', 0.08)) this.tone('square', 1320, 1320, 0.04, 0.05);
+          break;
+        case 'charge':
+          this.tone('sawtooth', 200, 900, 0.3, 0.14);
+          break;
+        case 'launch':
+          this.tone('sine', 160, 70, 0.14, 0.3);
+          this.hiss('lowpass', 700, 200, 0.1, 0.2);
+          break;
+        case 'crate':
+          [784, 1047, 1568].forEach((f, i) => this.tone('triangle', f, f, 0.1, 0.14, i * 0.05));
+          break;
+        case 'bossPhase':
+          [0, 0.18, 0.36].forEach((d) => this.tone('sawtooth', 440, 330, 0.14, 0.16, d));
+          break;
+        case 'bossDie':
+          this.hiss('lowpass', 3000, 60, 1.6, 1);
+          this.tone('sine', 110, 24, 1.4, 1);
+          this.tone('sawtooth', 700, 40, 1.2, 0.2);
+          break;
+        case 'cache':
+          [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, 0.2, 0.16, i * 0.09));
+          break;
+        case 'banner':
+          this.tone('triangle', 392, 392, 0.12, 0.1);
+          this.tone('triangle', 587, 587, 0.2, 0.1, 0.12);
           break;
         case 'smash':
           this.hiss('bandpass', 400, 2600, 0.12, 0.35, 1.5);
@@ -183,9 +260,6 @@ export class Sfx {
         case 'rattle':
           this.hiss('lowpass', 3000, 100, 0.5, 0.7);
           [660, 520, 390, 260].forEach((f, i) => this.tone('square', f, f * 0.7, 0.12, 0.16, i * 0.07));
-          break;
-        case 'tower':
-          [330, 440, 660].forEach((f, i) => this.tone('triangle', f, f, 0.1, 0.1, i * 0.06));
           break;
       }
     }
