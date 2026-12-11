@@ -1,0 +1,95 @@
+[
+ {
+  "id": "slums",
+  "name": "ORBITAL SLUMS",
+  "bg": "#0b0d1a",
+  "star": [
+   "#6b7694",
+   "#343d5c",
+   "#232a47"
+  ],
+  "style": {
+   "wall": "glass",
+   "fuel": 0.08,
+   "reactor": 0.45,
+   "vents": 0
+  },
+  "gens": [
+   [
+    "tower",
+    0.5
+   ],
+   [
+    "bridge",
+    0.28
+   ],
+   [
+    "habs",
+    0.22
+   ]
+  ],
+  "turretBase": 0.45
+ },
+ {
+  "id": "foundry",
+  "name": "FOUNDRY RING",
+  "bg": "#140c10",
+  "star": [
+   "#a8321f",
+   "#5a463c",
+   "#3a2f2c"
+  ],
+  "style": {
+   "wall": "plating",
+   "fuel": 0.16,
+   "reactor": 0.3,
+   "vents": 1
+  },
+  "gens": [
+   [
+    "tower",
+    0.3
+   ],
+   [
+    "piperack",
+    0.4
+   ],
+   [
+    "tanks",
+    0.3
+   ]
+  ],
+  "turretBase": 0.5
+ },
+ {
+  "id": "frozen",
+  "name": "FROZEN HULKS",
+  "bg": "#08121c",
+  "star": [
+   "#c6cbd9",
+   "#2ab8e6",
+   "#1b3f8f"
+  ],
+  "style": {
+   "wall": "ice",
+   "fuel": 0.05,
+   "reactor": 0.35,
+   "vents": 0
+  },
+  "gens": [
+   [
+    "tower",
+    0.3
+   ],
+   [
+    "berg",
+    0.45
+   ],
+   [
+    "bridge",
+    0.25
+   ]
+  ],
+  "turretBase": 0.55
+ }
+]

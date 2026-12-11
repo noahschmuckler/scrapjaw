@@ -1,13 +1,13 @@
 import data from '../data/enemies.json';
-import { BAY, BOSSCORE, MATERIALS, SHIELDGEN, TURRET } from './materials';
-import { dropPickup, hazardHit, rollCache } from './grafts';
+import { BAY, BOSSCORE, GRAB, MATERIALS, SHIELDGEN, TURRET, VENT } from './materials';
+import { dropPickup, hazardHit, nearestGraft, onKill, rollCache, yankGraft } from './grafts';
 import type { Sim } from './sim';
 import { Debris, T } from './sim';
 import { CELL, cellX, colOf, COLS, TOP, VIEW_H, VIEW_W } from './world';
 
 export interface EnemyDef {
   id: string;
-  behavior: 'drone' | 'rammer' | 'bomb';
+  behavior: 'drone' | 'rammer' | 'bomb' | 'claw';
   hp: number;
   radius: number;
   speed: number;
@@ -54,6 +54,7 @@ export function damageEnemy(sim: Sim, e: Enemy, dmg: number): void {
   }
   sim.tonnage += e.def.tonnage * sim.havoc;
   sim.bumpHavoc();
+  onKill(sim);
   for (let k = 0; k < e.def.scrap; k++) sim.scatter(Debris.Scrap, e.x, e.y, 0, 0, 1);
   if (sim.rng.chance(e.def.cellChance)) sim.scatter(Debris.Cell, e.x, e.y, 0, 0, 4);
   sim.events.push({ t: 'enemyDie', x: e.x, y: e.y });
@@ -127,6 +128,25 @@ export function stepEnemies(sim: Sim): void {
         e.warn = e.y > VIEW_H - 110 || Math.hypot(s.x - e.x, s.y - e.y) < 50;
         continue;
       }
+      case 'claw': {
+        // A magnetic grab on a cable: it homes in and tears a graft off whole.
+        const dx = s.x - e.x, dy = s.y - e.y;
+        const len = Math.hypot(dx, dy) || 1;
+        e.vx += ((dx / len) * d.speed - e.vx) * 0.06;
+        e.vy += ((dy / len) * d.speed - e.vy) * 0.06;
+        e.x += e.vx;
+        e.y += e.vy;
+        e.warn = len < 46;
+        if (e.t > T.enemy.clawFrames) e.hp = 0;
+        else if (len < 9 && s.iframes === 0 && s.dashT === 0) {
+          const slot = nearestGraft(sim, e.x, e.y);
+          if (slot >= 0) yankGraft(sim, slot);
+          else sim.rattle();
+          e.hp = 0;
+          sim.events.push({ t: 'enemyDie', x: e.x, y: e.y });
+        }
+        continue;
+      }
     }
     // Body contact: it hurts you and wrecks itself.
     if (hazardHit(sim, e.x, e.y, d.radius)) {
@@ -137,7 +157,20 @@ export function stepEnemies(sim: Sim): void {
   sim.enemies = sim.enemies.filter((e) => e.hp > 0 && e.y < VIEW_H + 20 && e.y > -80 && e.x > -30 && e.x < VIEW_W + 30);
 }
 
-const gunPeriod = (sim: Sim): number => (sim.boss ? sim.boss.def.phases[sim.boss.phase].gunPeriod : T.enemy.turretPeriod);
+const gunPeriod = (sim: Sim): number => (sim.boss?.entered ? sim.boss.def.phases[sim.boss.phase].gunPeriod : T.enemy.turretPeriod);
+
+/** Frames until the slag vent in this column drips (biome vents only; a boss's vents fire as a wave). */
+export function ventLeft(sim: Sim, col: number): number {
+  const period = T.enemy.ventPeriod;
+  return period - 1 - ((sim.frame + col * 37) % period);
+}
+
+/** Frames until the magnetic grab in this column launches a claw, or -1 when it is idle. */
+export function grabLeft(sim: Sim, col: number): number {
+  const b = sim.boss;
+  const period = b?.locked && !b.dying ? b.def.phases[b.phase].grabPeriod : 0;
+  return period ? period - 1 - ((sim.frame + col * 19) % period) : -1;
+}
 
 /** Frames until the turret in this column fires. */
 export function turretLeft(sim: Sim, col: number): number {
@@ -173,10 +206,30 @@ export function stepOccupants(sim: Sim): void {
       } else if (m === BAY && boss?.locked && !boss.dying) {
         if (w.mat[i + COLS] === BAY) continue; // only the mouth of the bay launches
         const period = boss.def.phases[boss.phase].bayPeriod;
-        if ((sim.frame + c * 61) % period !== 0 || w.solidAt(c, r + 1)) continue;
+        if (!period || (sim.frame + c * 61) % period !== 0 || w.solidAt(c, r + 1)) continue;
         const b = sim.spawn('bomb', x, y + 9);
         b.a = c;
         sim.events.push({ t: 'launch', x, y });
+      } else if (m === VENT) {
+        if (boss?.entered) {
+          // Smelter-Eye: every surviving vent pours when the wave drops, except those over the safe gap.
+          if (boss.waveT === 1 && Math.abs(x - boss.waveGap) > 24) sim.addEnemyBullet(x, y + 6, 0, T.enemy.slagSpeed);
+          continue;
+        }
+        const left = ventLeft(sim, c);
+        if (left === T.enemy.ventWarn && y > 0) sim.events.push({ t: 'telegraph', x, y });
+        if (left === 0 && y > 0 && !w.solidAt(c, r + 1)) {
+          sim.addEnemyBullet(x, y + 6, 0, T.enemy.slagSpeed);
+          sim.events.push({ t: 'enemyShoot', x, y });
+        }
+      } else if (m === GRAB) {
+        if (w.mat[i + 1] === GRAB) continue; // one claw per pair
+        const left = grabLeft(sim, c);
+        if (left === T.enemy.grabWarn) sim.events.push({ t: 'telegraph', x, y });
+        if (left === 0) {
+          sim.spawn('claw', x, y + 9);
+          sim.events.push({ t: 'launch', x, y });
+        }
       } else if (m === SHIELDGEN) gens++;
       else if (m === BOSSCORE) {
         coreHp += w.hp[i];
@@ -205,6 +258,13 @@ export function stepBoss(sim: Sim): void {
       sim.events.push({ t: 'bossPhase', phase });
     }
     const p = b.def.phases[b.phase];
+    if (b.waveT > 0) b.waveT--;
+    if (b.locked && p.wavePeriod && sim.frame % p.wavePeriod === 0) {
+      // Slag wave: the vents glow, and the dark stretch is where to stand.
+      b.waveT = 56;
+      b.waveGap = sim.rng.range(30, VIEW_W - 30);
+      sim.events.push({ t: 'wave' });
+    }
     if (b.locked && p.burstPeriod && sim.frame % p.burstPeriod === 0) {
       const n = p.burstCount ?? 8;
       const rot = sim.rng.float() * Math.PI;
@@ -219,7 +279,8 @@ export function stepBoss(sim: Sim): void {
       b.dying = 1;
       sim.bossKills++;
       sim.tonnage += 2000 * sim.havoc;
-      sim.enemies.forEach((e) => e.def.behavior === 'bomb' && (e.hp = 0));
+      sim.enemies.forEach((e) => (e.def.behavior === 'bomb' || e.def.behavior === 'claw') && (e.hp = 0));
+      b.waveT = 0;
       sim.enemyBulletCount = 0;
       const w = sim.world;
       const cells: number[] = [];
@@ -238,6 +299,7 @@ export function stepBoss(sim: Sim): void {
   if (b.dying === 120) {
     const first = !sim.bossesBeaten.includes(b.def.id);
     if (first) sim.bossesBeaten.push(b.def.id);
+    b.firstKill = first;
     const group = ++sim.groupSeq;
     b.cacheGroup = group;
     rollCache(sim, b.def, first).forEach((g, k) => dropPickup(sim, b.cx + (k - 1) * 46, b.cy + 40, g, T.graft.cacheFrames, group));
@@ -254,7 +316,7 @@ export function stepEnemyBullets(sim: Sim): void {
     const y = (sim.eby[i] += sim.evy[i]);
     if (
       x < -6 || x > VIEW_W + 6 || y < -6 || y > VIEW_H + 6 ||
-      w.solidAt(colOf(x), w.rowOf(y)) || hazardHit(sim, x, y, 1.5)
+      (sim.evy[i] < T.enemy.slagSpeed && w.solidAt(colOf(x), w.rowOf(y))) || hazardHit(sim, x, y, 1.5, 1, true)
     ) {
       const last = --sim.enemyBulletCount;
       sim.ebx[i] = sim.ebx[last];

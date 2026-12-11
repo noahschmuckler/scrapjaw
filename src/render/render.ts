@@ -1,8 +1,9 @@
 import { CRACKS, FONT, PALETTE, PAL_CHARS } from '../data/sprites';
-import { BUTTONS, ICON, iconX, InputManager, swapCards } from '../input/input';
-import { turretLeft } from '../sim/enemies';
-import { Graft, GRAFT_DEFS, mendTarget, RARITIES, shipMods, SLOTS } from '../sim/grafts';
-import { BOSSCORE, CACHE, MATERIALS, REACTOR, TURRET } from '../sim/materials';
+import { BUTTONS, ICON, iconX, InputManager, METER, swapCards } from '../input/input';
+import { grabLeft, turretLeft, ventLeft } from '../sim/enemies';
+import { BIOMES } from '../sim/gen';
+import { Graft, GRAFT_DEFS, mendTarget, QUIRKS, RARITIES, shipMods, SLOTS } from '../sim/grafts';
+import { BOSSCORE, CACHE, GRAB, MATERIALS, REACTOR, TURRET, VENT } from '../sim/materials';
 import { Debris, Sim, T } from '../sim/sim';
 import { CELL, COLS, ROWS, TOP, VIEW_H, VIEW_W, WORLD_X0 } from '../sim/world';
 import { Atlas, blit, buildAtlas, makeCanvas } from './atlas';
@@ -13,6 +14,20 @@ export interface DebugInfo {
   frameMs: number;
   simMs: number;
   fps: number;
+}
+
+/** Lifetime records, kept in localStorage by main.ts. */
+export interface Records {
+  bestAltitude: number;
+  bestTonnage: number;
+  totalTonnage: number;
+  bossKills: number;
+}
+
+/** "TUNED - GREASY, HEAVY" */
+export function graftTag(g: Graft): string {
+  const extra = [...(g.quirk ? [QUIRKS.find((q) => q.id === g.quirk)!.name] : []), ...g.affixes.map((a) => a.name)];
+  return RARITIES[g.rarity].name + (extra.length ? ' - ' + extra.join(', ') : '');
 }
 
 const STAGE_66 = MATERIALS.map((m) => m.hp * 0.66);
@@ -30,7 +45,8 @@ export class Renderer {
     blit(c.getContext('2d')!, CRACKS[k], 0, 0);
     return c;
   });
-  private readonly stars: { x: number; y: number; v: number; c: string }[] = [];
+  private readonly stars: { x: number; y: number; v: number; c: number }[] = [];
+  records: Records | null = null;
   private tick = 0;
   private hintAlpha = 1;
   private lastShifts = -1;
@@ -44,7 +60,7 @@ export class Renderer {
       const depth = Math.random();
       this.stars.push({
         x: Math.floor(Math.random() * VIEW_W), y: Math.random() * VIEW_H,
-        v: 0.08 + depth * 0.45, c: depth > 0.8 ? '#6b7694' : depth > 0.4 ? '#343d5c' : '#232a47',
+        v: 0.08 + depth * 0.45, c: depth > 0.8 ? 0 : depth > 0.4 ? 1 : 2,
       });
     }
   }
@@ -96,13 +112,14 @@ export class Renderer {
     const w = sim.world;
     this.syncCells(sim);
 
-    g.fillStyle = '#0b0d1a';
+    const biome = BIOMES[sim.biome];
+    g.fillStyle = biome.bg;
     g.fillRect(0, 0, VIEW_W, VIEW_H);
-    const drift = sim.boss?.locked ? 0.4 : 1;
+    const drift = sim.boss?.locked || sim.site?.locked ? 0.3 : 1;
     for (const s of this.stars) {
       s.y += s.v * drift;
       if (s.y >= VIEW_H) (s.y = 0), (s.x = Math.floor(Math.random() * VIEW_W));
-      g.fillStyle = s.c;
+      g.fillStyle = biome.star[s.c];
       g.fillRect(s.x, s.y | 0, 1, 1);
     }
 
@@ -115,6 +132,7 @@ export class Renderer {
     const gridY = Math.round(-TOP * CELL + w.off);
     g.drawImage(this.cellLayer, WORLD_X0, gridY);
     this.drawOccupants(sim, t, gridY);
+    this.drawWaveGap(sim, t);
 
     // Slabs (they shudder while they hang).
     for (const s of sim.slabs) {
@@ -143,6 +161,14 @@ export class Renderer {
           g.fillRect(x - 1, y - 1, 1, 1);
           break;
         }
+        case Debris.Relic:
+          // Gold shard: a pulsing diamond.
+          g.fillStyle = tw < 12 ? '#ffd700' : '#f1e08a';
+          g.fillRect(x - 1, y - 3, 3, 7);
+          g.fillRect(x - 3, y - 1, 7, 3);
+          g.fillStyle = '#ffffff';
+          g.fillRect(x - 1, y - 1 - (tw < 12 ? 1 : 0), 1, 2);
+          break;
         case Debris.Cell:
           g.fillStyle = '#1f6fd1';
           g.fillRect(x - 2, y - 1, 5, 3);
@@ -170,7 +196,17 @@ export class Renderer {
     // Player bullets: cyan / white.
     for (let i = 0; i < sim.bulletCount; i++) {
       const x = Math.round(sim.bx[i]), y = Math.round(sim.by[i]);
-      if (sim.bkind[i] === 1) {
+      if (sim.bkind[i] === 2) {
+        g.fillStyle = '#e2622e';
+        g.fillRect(x - 2, y - 2, 5, 5);
+        g.fillStyle = '#f1e08a';
+        g.fillRect(x - 1, y - 1, 3, 3);
+      } else if (sim.bkind[i] === 3) {
+        g.fillStyle = '#c9b37e';
+        g.fillRect(x - 2, y - 1, 4, 7);
+        g.fillStyle = '#ffffff';
+        g.fillRect(x - 1, y - 1, 2, 3);
+      } else if (sim.bkind[i] === 1) {
         g.fillStyle = '#5ef2ff';
         g.fillRect(x - 2, y - 1, 4, 3);
         g.fillRect(x - 1, y - 2, 2, 5);
@@ -210,7 +246,24 @@ export class Renderer {
         g.fillRect(Math.round(r.x + Math.cos(a) * r.r), Math.round(r.y + Math.sin(a) * r.r), 2, 2);
       }
     }
+    for (const b of fx.beams) {
+      g.fillStyle = b.life > b.max * 0.5 ? '#ffffff' : b.color;
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x2 - b.x1, b.y2 - b.y1) / 2));
+      for (let k = 0; k <= n; k++) {
+        g.fillRect(Math.round(b.x1 + ((b.x2 - b.x1) * k) / n) - (b.w >> 1), Math.round(b.y1 + ((b.y2 - b.y1) * k) / n), b.w, 2);
+      }
+    }
     g.restore();
+
+    // Rampage: the edges of the screen burn cyan.
+    if (sim.rampage > 0) {
+      g.globalAlpha = 0.25 + 0.15 * Math.sin(t * 0.5);
+      g.fillStyle = '#5ef2ff';
+      g.fillRect(0, 17, 3, VIEW_H);
+      g.fillRect(VIEW_W - 3, 17, 3, VIEW_H);
+      g.fillRect(0, VIEW_H - 3, VIEW_W, 3);
+      g.globalAlpha = 1;
+    }
 
     if (fx.flash > 0) {
       g.globalAlpha = Math.min(0.6, fx.flash);
@@ -223,6 +276,13 @@ export class Renderer {
       g.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
+    // Relics can be spent: reroll a floating boss cache (1), or fully restore the Mend target (3).
+    const cacheUp = !!sim.boss && sim.boss.cacheGroup > 0 && !sim.boss.rerolled && sim.pickups.some((p) => p.group === sim.boss!.cacheGroup);
+    this.relicReady = (cacheUp && sim.relics >= T.relic.rerollCost) || (!cacheUp && sim.relics >= T.relic.restoreCost && mendTarget(sim) >= 0);
+    if (this.relicReady && !sim.swap) {
+      const how = input.touchSeen ? '' : ' (E)';
+      this.text((cacheUp ? 'RELIC: REROLL THE CACHE' : 'RELICS: FULL REPAIR') + how, VIEW_W / 2, 36, (t >> 3) & 1 ? '#ffd700' : '#f1e08a', 'center');
+    }
     this.drawHud(sim, fx, t);
     this.drawControls(input, muted, dbg.on, !!sim.swap);
     if (sim.swap) this.drawSwap(sim, t);
@@ -237,7 +297,7 @@ export class Renderer {
     const shielded = !!sim.boss && sim.boss.gens > 0;
     for (let i = 0; i < w.mat.length; i++) {
       const m = w.mat[i];
-      if (m !== REACTOR && m !== TURRET && m !== BOSSCORE && m !== CACHE) continue;
+      if (m !== REACTOR && m !== TURRET && m !== BOSSCORE && m !== CACHE && m !== VENT && m !== GRAB) continue;
       const c = i % COLS;
       const x = c * CELL + WORLD_X0, y = ((i / COLS) | 0) * CELL + gridY;
       if (m === REACTOR) {
@@ -246,6 +306,18 @@ export class Renderer {
       } else if (m === TURRET) {
         const left = turretLeft(sim, c);
         if (left < T.enemy.turretWarn && (left >> 2) & 1) g.drawImage(this.atlas.tiles, 24, m * 8, 8, 8, x, y, 8, 8);
+      } else if (m === VENT) {
+        // Glows before it pours. In a slag wave, the vents over the safe gap stay dark.
+        const b = sim.boss;
+        const hot = b?.entered ? b.waveT > 0 && Math.abs(x + 4 - b.waveGap) > 24 : ventLeft(sim, c) < T.enemy.ventWarn;
+        if (hot && (t >> 2) & 1) {
+          g.drawImage(this.atlas.tiles, 24, m * 8, 8, 8, x, y, 8, 8);
+          g.fillStyle = '#ff2e6c';
+          g.fillRect(x + 3, y + 8, 2, 3);
+        }
+      } else if (m === GRAB) {
+        const left = grabLeft(sim, c);
+        if (left >= 0 && left < T.enemy.grabWarn && (left >> 2) & 1) g.drawImage(this.atlas.tiles, 24, m * 8, 8, 8, x, y, 8, 8);
       } else if (m === BOSSCORE) {
         if (shielded) {
           g.fillStyle = (t >> 2) & 1 ? '#7df29a' : '#2fa36b';
@@ -260,6 +332,20 @@ export class Renderer {
         g.fillRect(x, y, 8, 1);
       }
     }
+  }
+
+  /** Slag wave warning: mark the lane that will stay clear. */
+  private drawWaveGap(sim: Sim, t: number): void {
+    const b = sim.boss;
+    if (!b || b.waveT <= 0) return;
+    const g = this.ctx;
+    const y0 = sim.world.cellY(b.bottomRow + 1);
+    g.fillStyle = (t >> 2) & 1 ? '#7df29a' : '#2fa36b';
+    for (let y = y0 + ((t * 2) % 12); y < VIEW_H; y += 12) {
+      g.fillRect(Math.round(b.waveGap - 24), y, 1, 6);
+      g.fillRect(Math.round(b.waveGap + 24), y, 1, 6);
+    }
+    this.text('SAFE', b.waveGap, y0 + 6, '#7df29a', 'center');
   }
 
   private graftSprite(gr: Graft, left: boolean): HTMLCanvasElement {
@@ -289,7 +375,9 @@ export class Renderer {
       g.drawImage(this.graftSprite(p.graft, false), x - 4, y - 4);
       // Neighbours in a boss cache stagger their labels so the names stay readable.
       this.text(p.graft.def.name, x, y - (k & 1 ? 27 : 19), col, 'center');
-      this.text(RARITIES[p.graft.rarity].name, x, y + (k & 1 ? 21 : 13), '#6b7694', 'center');
+      const tag = graftTag(p.graft);
+      const lx = Math.max((tag.length * 2) + 2, Math.min(VIEW_W - tag.length * 2 - 2, x));
+      this.text(tag, lx, y + (k & 1 ? 21 : 13), '#949db5', 'center');
     });
   }
 
@@ -358,7 +446,21 @@ export class Renderer {
       if (pct < 0.66) g.drawImage(this.cracks[pct < 0.33 ? 1 : 0], gx, gy);
       if (pct < 0.1 && (t >> 2) & 1) g.drawImage(this.atlas.flash[gr.def.id], gx, gy);
     });
-    g.drawImage(s.dashT > 0 ? this.atlas.flash.core : this.atlas.sprites.core, x, y);
+    // Gun drones fly formation; an Ion Shroud that is up shows as a bubble.
+    for (const gr of s.grafts) {
+      if (gr?.def.weapon?.emitters) for (const m of gr.def.weapon.emitters) g.drawImage(this.atlas.sprites.gdrone, cx + m[0] - 3, cy + m[1] - 3 + Math.round(Math.sin(t * 0.1 + m[0]) * 1.5));
+      if (gr?.def.passive?.shroud && gr.charge === 0) this.circle(cx, cy, 19 + ((t >> 3) & 1), (t >> 2) & 1 ? '#9a6cf0' : '#5b3aa8');
+      if (gr?.def.passive?.exhaust && s.moving) {
+        g.fillStyle = (t >> 1) & 1 ? '#ffb347' : '#f1e08a';
+        g.fillRect(cx - 2, cy + 17, 4, 6 + (t % 5));
+      }
+    }
+    if (sim.rampage > 0) {
+      // Rampage: the Core swells to 1.5x and burns white-hot.
+      const img = (t >> 1) & 1 ? this.atlas.flash.core : this.atlas.sprites.core;
+      g.drawImage(img, 0, 0, 16, 16, cx - 12, cy - 12, 24, 24);
+      this.circle(cx, cy, 16 + (t % 6), '#5ef2ff');
+    } else g.drawImage(s.dashT > 0 ? this.atlas.flash.core : this.atlas.sprites.core, x, y);
 
     // Smash cooldown: a pip bar under the hull.
     if (s.smashCd > 0) {
@@ -387,12 +489,27 @@ export class Renderer {
     g.fillRect(36, 11, Math.round((20 * Math.min(sim.mendBank, T.graft.mendScrap)) / T.graft.mendScrap), 3);
 
     this.text(String(sim.tonnage), VIEW_W - 3, 3, '#ffffff', 'right');
-    // Rampage meter (fills from Cells; Rampage itself arrives in M2).
-    g.fillStyle = '#232a47';
-    g.fillRect(VIEW_W - 45, 10, 42, 5);
-    g.fillStyle = sim.meter >= T.cargo.meterMax && (t >> 3) & 1 ? '#ffffff' : '#2ab8e6';
-    g.fillRect(VIEW_W - 44, 11, Math.round((40 * sim.meter) / T.cargo.meterMax), 3);
-    this.text('CELLS', VIEW_W - 48, 10, '#949db5', 'right');
+    // Rampage meter: fills from Cells, glows when ready, drains while rampaging.
+    const full = sim.meter >= T.cargo.meterMax;
+    g.fillStyle = full && (t >> 3) & 1 ? '#5ef2ff' : '#232a47';
+    g.fillRect(METER.x - 1, METER.y - 1, METER.w, METER.h);
+    g.fillStyle = '#0b0d1a';
+    g.fillRect(METER.x, METER.y, METER.w - 2, METER.h - 2);
+    if (sim.rampage > 0) {
+      g.fillStyle = (t >> 1) & 1 ? '#ffffff' : '#ffb347';
+      g.fillRect(METER.x + 1, METER.y + 1, Math.round(((METER.w - 4) * sim.rampage) / T.rampage.frames), METER.h - 4);
+    } else {
+      g.fillStyle = full ? ((t >> 3) & 1 ? '#ffffff' : '#5ef2ff') : '#2ab8e6';
+      g.fillRect(METER.x + 1, METER.y + 1, Math.round(((METER.w - 4) * sim.meter) / T.cargo.meterMax), METER.h - 4);
+    }
+    this.text(sim.rampage > 0 ? 'RAMPAGE' : full ? 'RAMPAGE!' : 'CELLS', METER.x - 4, 10, full || sim.rampage > 0 ? '#5ef2ff' : '#949db5', 'right');
+    // Relics.
+    if (sim.relics > 0) {
+      g.fillStyle = '#ffd700';
+      g.fillRect(62, 11, 3, 3);
+      g.fillRect(63, 10, 1, 5);
+      this.text('x' + sim.relics, 67, 10, '#ffd700');
+    }
 
     const hv = sim.havoc;
     if (hv > 1) {
@@ -444,6 +561,22 @@ export class Renderer {
       if (b.gens > 0) this.text('SHIELDED - ' + b.gens + ' GENERATOR' + (b.gens > 1 ? 'S' : ''), VIEW_W / 2, y + 14, '#7df29a', 'center');
     }
 
+    // Demolition Site: integrity bar with the goal marked, and the clock.
+    const st = sim.site;
+    if (st?.locked && !st.done) {
+      const y = 42;
+      const secs = Math.ceil(st.timer / 60);
+      this.text('DEMOLITION SITE', 55, y, '#ffd700');
+      this.text(String(secs).padStart(2, '0') + 'S', 215, y, secs <= 10 && (t >> 3) & 1 ? '#ff2e6c' : '#ffffff', 'right');
+      g.fillStyle = '#232a47';
+      g.fillRect(55, y + 7, 160, 5);
+      g.fillStyle = '#ffb347';
+      g.fillRect(56, y + 8, Math.round(158 * Math.min(1, st.integrity)), 3);
+      g.fillStyle = '#ffffff';
+      g.fillRect(56 + Math.round(158 * T.run.siteGoal), y + 6, 1, 7);
+      this.text('WRECK IT TO THE LINE - OR KILL EVERY TURRET', VIEW_W / 2, y + 14, '#949db5', 'center');
+    }
+
     // Banner.
     const bn = fx.banner;
     if (bn && !sim.swap) {
@@ -453,6 +586,10 @@ export class Renderer {
       g.fillRect(0, 150, VIEW_W, 34);
       this.text(bn.text, VIEW_W / 2, 156, bn.text === 'WARNING' ? '#ff2e6c' : '#ffffff', 'center', 2);
       this.text(bn.sub, VIEW_W / 2, 172, '#949db5', 'center');
+      const rec = this.records;
+      if (rec && sim.frame < 200 && rec.bestAltitude > 0) {
+        this.text(`BEST ALT ${rec.bestAltitude}   BEST TONNAGE ${rec.bestTonnage}   BOSSES ${rec.bossKills}`, VIEW_W / 2, 190, '#ffd700', 'center');
+      }
       g.globalAlpha = 1;
     }
     if (this.hintAlpha > 0 && sim.frame > 60 * 14) this.hintAlpha -= 0.01;
@@ -465,9 +602,11 @@ export class Renderer {
     const inc = sw.pickup.graft;
     const col = rarityColor(inc.rarity);
     this.text('SLOT FULL', VIEW_W / 2, 150, '#ffffff', 'center', 2);
-    this.text('NEW: ' + inc.def.name, VIEW_W / 2, 168, col, 'center');
-    g.drawImage(this.graftSprite(inc, false), 0, 0, 8, 8, VIEW_W / 2 - 8, 178, 16, 16);
-    this.text('TAP ONE TO REPLACE', VIEW_W / 2, 202, '#949db5', 'center');
+    this.text('NEW: ' + inc.def.name, VIEW_W / 2, 166, col, 'center');
+    this.text(inc.def.role, VIEW_W / 2, 174, '#c6cbd9', 'center');
+    const notes = [...(inc.quirk ? [QUIRKS.find((q) => q.id === inc.quirk)!] : []), ...inc.affixes];
+    this.text(RARITIES[inc.rarity].name + (notes.length ? '' : ' - NO AFFIXES'), VIEW_W / 2, 184, col, 'center');
+    notes.forEach((a, k) => this.text(a.name + ': ' + a.text, VIEW_W / 2, 192 + k * 7, '#f1e08a', 'center'));
     for (const c of swapCards(sw.slots)) {
       const gr = c.slot >= 0 ? sim.ship.grafts[c.slot] : null;
       g.fillStyle = c.slot < 0 ? '#4b5676' : (t >> 3) & 1 ? '#ffffff' : '#ffb347';
@@ -484,6 +623,7 @@ export class Renderer {
       g.drawImage(this.graftSprite(gr, false), 0, 0, 8, 8, mid - 8, c.y + 4, 16, 16);
       const name = gr.def.name.split(' ');
       name.forEach((part, k) => this.text(part, mid, c.y + 23 + k * 6, rarityColor(gr.rarity), 'center'));
+      if (gr.affixes.length || gr.quirk) this.text('+' + (gr.affixes.length + (gr.quirk ? 1 : 0)), c.x + c.w - 4, c.y + 4, '#f1e08a', 'right');
       const pct = gr.dur / gr.max;
       g.fillStyle = '#232a47';
       g.fillRect(c.x + 6, c.y + 38, c.w - 12, 3);
@@ -493,10 +633,13 @@ export class Renderer {
     }
   }
 
+  private relicReady = false;
+
   private drawControls(input: InputManager, muted: boolean, dbgOn: boolean, swapping: boolean): void {
     const g = this.ctx;
     for (const b of BUTTONS) {
       if (b.touchOnly && !input.touchSeen) continue;
+      if (b.id === 'relic' && !this.relicReady) continue;
       const on =
         (b.id === 'vac' && input.vacuumHeld) || (b.id === 'auto' && input.autoFire) ||
         (b.id === 'snd' && !muted) || (b.id === 'dbg' && dbgOn);
@@ -521,8 +664,8 @@ export class Renderer {
     if (this.hintAlpha > 0 && !swapping) {
       g.globalAlpha = Math.max(0, this.hintAlpha);
       const lines = input.touchSeen
-        ? ['DRAG LEFT THUMB TO FLY', 'HOLD VAC: SCRAP MENDS YOUR GRAFTS', 'SMASH GOES WHERE YOU STEER', 'TAP A GRAFT ICON TO MEND IT FIRST']
-        : ['WASD MOVE   J FIRE   K VACUUM', 'L SMASH - GOES WHERE YOU STEER', '1-6 MEND FOCUS   R RESTART   F AUTOFIRE'];
+        ? ['DRAG LEFT THUMB TO FLY', 'HOLD VAC: SCRAP MENDS YOUR GRAFTS', 'SMASH GOES WHERE YOU STEER', 'TAP THE CELLS METER WHEN IT GLOWS: RAMPAGE', 'TAP A GRAFT ICON TO MEND IT FIRST']
+        : ['WASD MOVE   J FIRE   K VACUUM   L SMASH', 'SPACE RAMPAGE (FULL METER)   E SPEND RELICS', '1-6 MEND FOCUS   R RESTART   F AUTOFIRE'];
       lines.forEach((l, i) => this.text(l, VIEW_W / 2, (input.touchSeen ? 330 : 446) + i * 8, '#6b7694', 'center'));
       g.globalAlpha = 1;
     }
@@ -544,14 +687,14 @@ export class Renderer {
     const lines = [
       `SEED ${sim.seed}`,
       `FRAME ${sim.frame}  FPS ${d.fps.toFixed(0)}`,
-      `SECTOR ${sim.sector} LEG ${dir.leg + 1} ${dir.legType} T${sim.threat}`,
+      `SECTOR ${sim.sector} LEG ${dir.leg + 1} ${dir.legType} T${sim.threat} ${BIOMES[sim.biome].id}`,
       `CELLS ${sim.world.solidCount}/8000`,
       `DEBRIS ${sim.debrisCount}/${T.budgets.maxDebris}`,
       `SLABS ${sim.slabs.length}  COLLAPSE Q ${sim.collapse.pending}`,
       `ENEMIES ${sim.enemies.length}  SHOTS ${sim.enemyBulletCount}`,
       `FRAME ${d.frameMs.toFixed(1)}MS  SIM ${d.simMs.toFixed(2)}MS`,
       `PARTICLES ${fx.count}  RATTLES ${sim.rattles}`,
-      `GRAFT DEFS ${GRAFT_DEFS.length}`,
+      `GRAFT DEFS ${GRAFT_DEFS.length}  RELICS ${sim.relics}`,
     ];
     g.fillStyle = 'rgba(11,13,26,0.75)';
     g.fillRect(2, 62, 126, lines.length * 7 + 3);

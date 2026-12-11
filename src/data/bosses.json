@@ -42,6 +42,104 @@
     "burstPeriod": 150,
     "burstCount": 10
    }
+  ],
+  "hint": "BREAK THE SHIELD GENERATORS"
+ },
+ {
+  "id": "smelter",
+  "name": "SMELTER-EYE",
+  "signature": "slagcannon",
+  "hint": "SMASH VENTS TO OPEN GAPS",
+  "legend": {
+   "H": "hullblock",
+   "P": "plating",
+   "F": "fuel",
+   "A": "armor",
+   "S": "shieldgen",
+   "V": "vent",
+   "T": "turret",
+   "C": "bosscore",
+   "I": "pipe",
+   "G": "girder"
+  },
+  "rows": [
+   "......HHHHHHHHHHHHHHHHHHHH......",
+   "...HHHHPPPPPPPPPPPPPPPPPPHHHH...",
+   ".HHHPPPPIIIIIPHHHHPIIIIIPPPPHHH.",
+   "HHSPPFPPPPPPPHAAAAHPPPPPPPFPPSHH",
+   "HHPPPPPHHPPPHHACCAHHPPPHHPPPPPHH",
+   "HPPIIPPHHPPPHHACCAHHPPPHHPPIIPPH",
+   "HPPPPPPPPPPPPHA..AHPPPPPPPPPPPPH",
+   "HHAAHHAAHHAAHHT..THHAAHHAAHHAAHH",
+   "V.VV.VV.VV.VV.....VV.VV.VV.VV.VV"
+  ],
+  "coreHp": 160,
+  "hpPerThreat": 1.25,
+  "phases": [
+   {
+    "gunPeriod": 200,
+    "wavePeriod": 260
+   },
+   {
+    "gunPeriod": 160,
+    "wavePeriod": 200
+   },
+   {
+    "gunPeriod": 120,
+    "wavePeriod": 150,
+    "burstPeriod": 190,
+    "burstCount": 8
+   }
+  ]
+ },
+ {
+  "id": "gantry",
+  "name": "THE GANTRY",
+  "signature": "grabarm",
+  "hint": "CUT THE CRANE ARMS",
+  "legend": {
+   "H": "hullblock",
+   "P": "plating",
+   "A": "armor",
+   "S": "shieldgen",
+   "M": "grab",
+   "T": "turret",
+   "C": "bosscore",
+   "G": "girder",
+   "F": "fuel",
+   "L": "glass"
+  },
+  "rows": [
+   "......HHHHHHHHHHHH......",
+   "HHHHHHHPPPPPPPPPPHHHHHHH",
+   "HSPPGGGGGGHAAHGGGGGGPPSH",
+   "HHHHGFPPPHACCAHPPPFGHHHH",
+   ".GG.GPPPPHACCAHPPPPG.GG.",
+   ".GG.GGLLPHA..AHPLLGG.GG.",
+   ".GG..GGHHHT..THHHGG..GG.",
+   ".GG...AA.A....A.AA...GG.",
+   ".GG..................GG.",
+   ".GG..................GG.",
+   "HGGH................HGGH",
+   "HMMH................HMMH"
+  ],
+  "coreHp": 160,
+  "hpPerThreat": 1.25,
+  "phases": [
+   {
+    "gunPeriod": 190,
+    "grabPeriod": 300
+   },
+   {
+    "gunPeriod": 150,
+    "grabPeriod": 230
+   },
+   {
+    "gunPeriod": 110,
+    "grabPeriod": 170,
+    "burstPeriod": 170,
+    "burstCount": 10
+   }
   ]
  }
 ]

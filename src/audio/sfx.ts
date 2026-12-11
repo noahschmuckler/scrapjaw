@@ -89,6 +89,7 @@ export class Sfx {
     const id = MATERIALS[mat].id;
     if (!this.gate('brk' + id, 0.035)) return;
     switch (id) {
+      case 'ice':
       case 'glass':
         this.tone('sine', this.vary(3200, 0.3), 2400, 0.09, 0.12);
         this.tone('sine', this.vary(4700, 0.3), 3900, 0.06, 0.08, 0.02);
@@ -212,6 +213,53 @@ export class Sfx {
           this.tone('triangle', 392, 392, 0.12, 0.1);
           this.tone('triangle', 587, 587, 0.2, 0.1, 0.12);
           break;
+        case 'rail':
+          this.tone('sawtooth', 1800, 200, 0.25, 0.22);
+          this.hiss('highpass', 3000, 800, 0.2, 0.3);
+          this.tone('sine', 90, 40, 0.3, 0.5);
+          break;
+        case 'arc':
+          if (!this.gate('arc', 0.05)) break;
+          this.hiss('bandpass', 2600, 5200, 0.12, 0.3, 3);
+          this.tone('square', this.vary(1400, 0.3), 500, 0.08, 0.07);
+          break;
+        case 'deflect':
+          this.tone('square', this.vary(2200), 1500, 0.05, 0.08);
+          break;
+        case 'shroud':
+          this.tone('sine', 900, 220, 0.3, 0.3);
+          this.hiss('bandpass', 1800, 600, 0.2, 0.2, 2);
+          break;
+        case 'shroudUp':
+          this.tone('sine', 440, 880, 0.15, 0.08);
+          break;
+        case 'yank':
+          this.tone('sawtooth', 300, 900, 0.25, 0.3);
+          this.hiss('lowpass', 2000, 200, 0.3, 0.5);
+          break;
+        case 'relicUse':
+          [784, 988, 1175, 1568, 1976].forEach((f, i) => this.tone('triangle', f, f, 0.22, 0.14, i * 0.06));
+          break;
+        case 'burn':
+          if (this.gate('burn', 0.08)) this.hiss('lowpass', 900, 300, 0.15, 0.12);
+          break;
+        case 'rampage':
+          if (e.on) {
+            [196, 247, 294, 392, 494, 587].forEach((f, i) => this.tone('sawtooth', f, f * 1.02, 0.3, 0.16, i * 0.05));
+            this.tone('sine', 60, 120, 0.6, 0.7);
+          } else this.tone('sine', 400, 100, 0.4, 0.2);
+          break;
+        case 'shock':
+          this.hiss('lowpass', 4000, 60, 1.2, 1);
+          this.tone('sine', 140, 26, 1.1, 1);
+          break;
+        case 'site':
+          if (e.won) [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone('triangle', f, f, 0.22, 0.16, i * 0.08));
+          else [392, 330, 262].forEach((f, i) => this.tone('square', f, f * 0.9, 0.25, 0.12, i * 0.14));
+          break;
+        case 'wave':
+          this.tone('sawtooth', 110, 220, 0.5, 0.16);
+          break;
         case 'smash':
           this.hiss('bandpass', 400, 2600, 0.12, 0.35, 1.5);
           break;
@@ -253,6 +301,10 @@ export class Sfx {
           const now = this.ctx.currentTime;
           this.combo = now - this.comboAt < 0.5 ? Math.min(24, this.combo + 1) : 0;
           this.comboAt = now;
+          if (e.kind === Debris.Relic) {
+            [1047, 1319, 1568].forEach((f, i) => this.tone('triangle', f, f, 0.18, 0.16, i * 0.07));
+            break;
+          }
           const f = (e.kind === Debris.Cell ? 880 : 520) * Math.pow(2, this.combo / 24);
           this.tone(e.kind === Debris.Cell ? 'sine' : 'triangle', f, f * 1.5, 0.06, 0.09);
           break;

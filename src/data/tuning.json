@@ -1,87 +1,125 @@
 {
-  "ship": {
-    "speed": 2.0,
-    "vacuumSlow": 0.75,
-    "bodyHalf": 5,
-    "fireInterval": 6,
-    "bulletSpeed": 6,
-    "bulletDamage": 1,
-    "iframes": 36,
-    "rattleIframes": 120
+ "ship": {
+  "speed": 2.0,
+  "vacuumSlow": 0.75,
+  "bodyHalf": 5,
+  "fireInterval": 6,
+  "bulletSpeed": 6,
+  "bulletDamage": 1,
+  "iframes": 36,
+  "rattleIframes": 120
+ },
+ "smash": {
+  "cooldown": 72,
+  "dashFrames": 9,
+  "dashSpeed": 5.5,
+  "ramPower": 5,
+  "ramHalf": 7
+ },
+ "vacuum": {
+  "range": 56,
+  "coneHalfAngleDeg": 30,
+  "passiveRadius": 14,
+  "collectRadius": 5,
+  "debrisLife": 360
+ },
+ "cargo": {
+  "maxScrap": 99,
+  "meterMax": 100
+ },
+ "slab": {
+  "gravity": 0.15,
+  "maxSpeed": 7,
+  "hangFrames": 12,
+  "settleSpeed": 1.0,
+  "restitution": 0.3,
+  "shockFalloff": 0.6,
+  "impactDeadSpeed": 0.8,
+  "massPerPower": 50,
+  "maxMassPower": 3,
+  "impactScale": 0.8,
+  "rattleMass": 4
+ },
+ "havoc": {
+  "decayFrames": 180,
+  "breaksPerStep": 15,
+  "maxMult": 9
+ },
+ "budgets": {
+  "maxDebris": 1500,
+  "collapseNodesPerStep": 4000
+ },
+ "run": {
+  "scrollSpeed": 0.4,
+  "flowFrames": 4500,
+  "bossGapRows": 34,
+  "firstWaveFrames": 500,
+  "waveMin": 480,
+  "waveMax": 840,
+  "rammerEvery": 3,
+  "wreckFrames": 1800,
+  "siteFrames": 3000,
+  "siteGoal": 0.15,
+  "siteGapRows": 16,
+  "sequence": [
+   "flow",
+   "flow",
+   "site",
+   "flow",
+   "wreck",
+   "flow",
+   "site",
+   "boss"
+  ],
+  "siteWaveMul": 1.6
+ },
+ "graft": {
+  "baseDurability": 100,
+  "stressBase": 10,
+  "stressPerThreat": 3,
+  "mendScrap": 20,
+  "mendAmount": 12,
+  "huskFrames": 480,
+  "reattachFraction": 0.25,
+  "pickupFrames": 720,
+  "cacheFrames": 600,
+  "swapTimeoutFrames": 360,
+  "slowMoDivisor": 5,
+  "breakBlast": {
+   "radius": 2,
+   "damage": 3
   },
-  "smash": {
-    "cooldown": 72,
-    "dashFrames": 9,
-    "dashSpeed": 5.5,
-    "ramPower": 5,
-    "ramHalf": 7
-  },
-  "vacuum": {
-    "range": 56,
-    "coneHalfAngleDeg": 30,
-    "passiveRadius": 14,
-    "collectRadius": 5,
-    "debrisLife": 360
-  },
-  "cargo": {
-    "maxScrap": 99,
-    "meterMax": 100
-  },
-  "slab": {
-    "gravity": 0.15,
-    "maxSpeed": 7,
-    "hangFrames": 12,
-    "settleSpeed": 1.0,
-    "restitution": 0.3,
-    "shockFalloff": 0.6,
-    "impactDeadSpeed": 0.8,
-    "massPerPower": 50,
-    "maxMassPower": 3,
-    "impactScale": 0.8,
-    "rattleMass": 4
-  },
-  "havoc": {
-    "decayFrames": 180,
-    "breaksPerStep": 15,
-    "maxMult": 9
-  },
-  "budgets": {
-    "maxDebris": 1500,
-    "collapseNodesPerStep": 4000
-  },
-  "run": {
-    "scrollSpeed": 0.4,
-    "flowFrames": 3600,
-    "legsPerSector": 3,
-    "bossGapRows": 34,
-    "firstWaveFrames": 500,
-    "waveMin": 480,
-    "waveMax": 840,
-    "rammerEvery": 3
-  },
-  "graft": {
-    "baseDurability": 100,
-    "stressBase": 10,
-    "stressPerThreat": 3,
-    "mendScrap": 20,
-    "mendAmount": 12,
-    "huskFrames": 480,
-    "reattachFraction": 0.25,
-    "pickupFrames": 720,
-    "cacheFrames": 600,
-    "swapTimeoutFrames": 360,
-    "slowMoDivisor": 5,
-    "breakBlast": {
-      "radius": 2,
-      "damage": 3
-    },
-    "crushStressMul": 3,
-    "pinnedFrames": 30
-  },
-  "enemy": {
-    "bulletSpeed": 1.5,
-    "hpPerThreat": 1.18,
-    "turretPeriod": 170,
-    "turretWarn": 36
-  }
+  "crushStressMul": 3,
+  "pinnedFrames": 30,
+  "levelDamage": 1.15,
+  "prototypeChance": 0.15,
+  "twinWear": 1.6,
+  "phoenixFraction": 0.3
+ },
+ "enemy": {
+  "bulletSpeed": 1.5,
+  "hpPerThreat": 1.18,
+  "turretPeriod": 170,
+  "turretWarn": 36,
+  "ventPeriod": 210,
+  "ventWarn": 40,
+  "slagSpeed": 1.5,
+  "grabWarn": 45,
+  "clawFrames": 420
+ },
+ "rampage": {
+  "frames": 480,
+  "scale": 1.5,
+  "damageMul": 1.5,
+  "contactHp": 3,
+  "vacuumMul": 2,
+  "shockDamage": 1,
+  "enemyShock": 3
+ },
+ "relic": {
+  "max": 9,
+  "restoreCost": 3,
+  "rerollCost": 1,
+  "cellChance": 0.004
+ }
 }

@@ -17,6 +17,7 @@ export const FLAG_ANCHOR = 1;
 /** Something cells can be written into (the live grid or a generator chunk). */
 export interface CellSink {
   set(c: number, r: number, material: number, flags?: number): void;
+  get?(c: number, r: number): number;
 }
 
 /**

@@ -11,7 +11,9 @@ export interface Material {
   /** Only Ram (Smash) damage can hurt it. */
   ramOnly?: boolean;
   /** Cells that do something each step (see sim/occupants.ts). */
-  behavior?: 'turret' | 'bay' | 'shieldgen' | 'core' | 'cache';
+  behavior?: 'turret' | 'bay' | 'shieldgen' | 'core' | 'cache' | 'vent' | 'grab';
+  /** Shattering one cracks its neighbours. */
+  brittle?: boolean;
 }
 
 export const MATERIALS = data as Material[];
@@ -35,3 +37,7 @@ export const BAY = mat('bay');
 export const SHIELDGEN = mat('shieldgen');
 export const BOSSCORE = mat('bosscore');
 export const CACHE = mat('cache');
+export const ICE = mat('ice');
+export const PIPE = mat('pipe');
+export const VENT = mat('vent');
+export const GRAB = mat('grab');

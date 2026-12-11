@@ -2,7 +2,7 @@ import { Input } from '../sim/sim';
 import { VIEW_H, VIEW_W } from '../sim/world';
 
 export interface Button {
-  id: 'vac' | 'smash' | 'auto' | 'new' | 'dbg' | 'snd';
+  id: 'vac' | 'smash' | 'auto' | 'new' | 'dbg' | 'snd' | 'relic';
   x: number;
   y: number;
   r: number;
@@ -14,11 +14,15 @@ export interface Button {
 export const BUTTONS: Button[] = [
   { id: 'vac', x: 234, y: 404, r: 24, label: 'VAC', touchOnly: true },
   { id: 'smash', x: 194, y: 448, r: 21, label: 'SMASH', touchOnly: true },
+  { id: 'relic', x: 248, y: 352, r: 13, label: 'RELIC', touchOnly: true },
   { id: 'new', x: 14, y: 28, r: 10, label: 'NEW', touchOnly: false },
   { id: 'dbg', x: 38, y: 28, r: 10, label: 'DBG', touchOnly: false },
   { id: 'snd', x: 232, y: 28, r: 10, label: 'SND', touchOnly: false },
   { id: 'auto', x: 256, y: 28, r: 10, label: 'AUTO', touchOnly: false },
 ];
+
+/** The Rampage meter in the HUD: tap it when it glows. */
+export const METER = { x: 225, y: 9, w: 44, h: 8 };
 
 /** HUD graft icons, one per slot: tap to set Mend focus. */
 export const ICON = { x0: 85, y: 20, size: 15, gap: 17 };
@@ -40,6 +44,8 @@ export class InputManager {
   private smashQueued = false;
   private slotQueued = -1;
   private declineQueued = false;
+  private rampageQueued = false;
+  private relicQueued = false;
   private padHeld: boolean[] = [];
 
   touchSeen = false;
@@ -70,6 +76,8 @@ export class InputManager {
       else if (k === 'm') this.onToggle('snd');
       else if (k >= '1' && k <= '6') this.slotQueued = Number(k) - 1;
       else if (k === 'x' || k === 'escape') this.declineQueued = true;
+      else if (k === ' ') this.rampageQueued = true;
+      else if (k === 'e') this.relicQueued = true;
       if (k.startsWith('arrow') || k === ' ' || k === 'f3') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -105,6 +113,10 @@ export class InputManager {
         }
       }
     }
+    if (p.x >= METER.x - 30 && p.y < METER.y + METER.h + 4) {
+      this.rampageQueued = true;
+      return;
+    }
     if (p.y >= ICON.y - 3 && p.y < ICON.y + ICON.size + 5) {
       for (let s = 0; s < 6; s++) {
         if (p.x >= iconX(s) - 1 && p.x < iconX(s) + ICON.gap - 1) {
@@ -118,9 +130,10 @@ export class InputManager {
       if (Math.hypot(p.x - b.x, p.y - b.y) > b.r + 5) continue;
       if (b.id === 'vac') this.held.set(e.pointerId, 'vac');
       else if (b.id === 'smash') this.smashQueued = true;
+      else if (b.id === 'relic') this.relicQueued = true;
       else if (b.id === 'new') this.onRestart();
       else if (b.id === 'auto') this.autoFire = !this.autoFire;
-      else this.onToggle(b.id);
+      else if (b.id === 'dbg' || b.id === 'snd') this.onToggle(b.id);
       return;
     }
     // Anywhere else: a floating stick under the thumb (left side on touch; mouse can drag anywhere).
@@ -196,6 +209,8 @@ export class InputManager {
       if (this.padEdge(pad, 1)) this.smashQueued = true;
       if (this.padEdge(pad, 9)) this.onRestart();
       if (this.padEdge(pad, 2)) this.declineQueued = true;
+      if (this.padEdge(pad, 3)) this.rampageQueued = true;
+      if (this.padEdge(pad, 8)) this.relicQueued = true;
       // Bumpers: step Mend focus through the grafts, or pick the left/right option in a swap prompt.
       const lb = this.padEdge(pad, 4), rb = this.padEdge(pad, 5);
       if (lb || rb) {
@@ -208,7 +223,12 @@ export class InputManager {
       }
     }
 
-    const out: Input = { mx, my, fire, vacuum, smash: this.smashQueued, slot: this.slotQueued, decline: this.declineQueued };
+    const out: Input = {
+      mx, my, fire, vacuum, smash: this.smashQueued, slot: this.slotQueued, decline: this.declineQueued,
+      rampage: this.rampageQueued, relic: this.relicQueued,
+    };
+    this.rampageQueued = false;
+    this.relicQueued = false;
     this.smashQueued = false;
     this.slotQueued = -1;
     this.declineQueued = false;

@@ -41,6 +41,8 @@ export class Fx {
   flashColor = '#ffffff';
   /** Recent ship positions while dashing, for afterimages. */
   trail: { x: number; y: number; life: number }[] = [];
+  /** Short-lived straight lines: rail beams and lightning. */
+  beams: { x1: number; y1: number; x2: number; y2: number; life: number; max: number; color: string; w: number }[] = [];
   /** Big centred announcement (sector, boss warning). */
   banner: { text: string; sub: string; life: number } | null = null;
   /** Breaks seen in the current sim step. */
@@ -123,7 +125,8 @@ export class Fx {
           this.burst(e.x, e.y, 6, 2.5, 12, ['#ffffff', '#f1e08a']);
           break;
         case 'pickup':
-          if (e.kind !== Debris.Spark) this.spawn(shipX, shipY - 4, (Math.random() - 0.5) * 0.6, -0.8, 8, e.kind === Debris.Cell ? '#5ef2ff' : '#f1e08a');
+          if (e.kind === Debris.Relic) (this.rings.push({ x: shipX, y: shipY, r: 2, max: 22, color: '#ffd700' }), this.burst(shipX, shipY, 12, 2.5, 20, ['#ffd700', '#ffffff']));
+          else if (e.kind !== Debris.Spark) this.spawn(shipX, shipY - 4, (Math.random() - 0.5) * 0.6, -0.8, 8, e.kind === Debris.Cell ? '#5ef2ff' : '#f1e08a');
           break;
         case 'rattle':
           this.addShake(8);
@@ -134,7 +137,7 @@ export class Fx {
           break;
         case 'attach': {
           // Bolting on a graft should feel like a reward.
-          const c = ['#c6cbd9', '#ffffff', '#5ef2ff', '#ff7aa8'][e.rarity];
+          const c = ['#c6cbd9', '#ffffff', '#5ef2ff', '#ff7aa8', '#9a6cf0'][e.rarity];
           this.rings.push({ x: e.x, y: e.y, r: 2, max: 26, color: c });
           this.rings.push({ x: e.x, y: e.y, r: 2, max: 14, color: '#ffffff' });
           this.burst(e.x, e.y, 22, 3, 30, ['#ffffff', c, '#f1e08a'], 2);
@@ -192,6 +195,66 @@ export class Fx {
         case 'banner':
           this.banner = { text: e.text, sub: e.sub, life: 170 };
           break;
+        case 'rail':
+          this.beams.push({ x1: e.x, y1: e.y, x2: e.x, y2: -4, life: 10, max: 10, color: '#5ef2ff', w: 3 });
+          this.addShake(2.5);
+          this.flash = Math.max(this.flash, 0.12);
+          this.flashColor = '#c8f8ff';
+          for (let y = e.y; y > 0; y -= 14) this.spawn(e.x, y, (Math.random() - 0.5) * 1.5, 0, 14, '#5ef2ff');
+          break;
+        case 'arc':
+          for (let k = 0; k + 3 < e.pts.length; k += 2) {
+            // Each hop is a couple of jagged segments.
+            const mx = (e.pts[k] + e.pts[k + 2]) / 2 + (Math.random() - 0.5) * 14, my = (e.pts[k + 1] + e.pts[k + 3]) / 2 + (Math.random() - 0.5) * 14;
+            this.beams.push({ x1: e.pts[k], y1: e.pts[k + 1], x2: mx, y2: my, life: 7, max: 7, color: '#9a6cf0', w: 1 });
+            this.beams.push({ x1: mx, y1: my, x2: e.pts[k + 2], y2: e.pts[k + 3], life: 7, max: 7, color: '#9a6cf0', w: 1 });
+            this.burst(e.pts[k + 2], e.pts[k + 3], 4, 2, 10, ['#ffffff', '#9a6cf0']);
+          }
+          break;
+        case 'deflect':
+          this.burst(e.x, e.y, 5, 2.5, 10, ['#ffffff', '#c6cbd9', '#f1e08a']);
+          break;
+        case 'shroud':
+          this.rings.push({ x: e.x, y: e.y, r: 12, max: 34, color: '#9a6cf0' });
+          this.burst(e.x, e.y, 14, 3, 16, ['#ffffff', '#9a6cf0', '#5ef2ff']);
+          this.addShake(1.5);
+          break;
+        case 'yank':
+          this.burst(e.x, e.y, 20, 3.5, 24, ['#ffffff', '#ff7aa8', '#9a6cf0'], 2);
+          this.addShake(6);
+          this.hitstop = Math.max(this.hitstop, 5);
+          this.flash = Math.max(this.flash, 0.3);
+          this.flashColor = '#9a6cf0';
+          break;
+        case 'relicUse':
+          this.rings.push({ x: e.x, y: e.y, r: 2, max: 40, color: '#ffd700' });
+          this.burst(e.x, e.y, 30, 3.5, 34, ['#ffd700', '#ffffff', '#f1e08a'], 2);
+          this.flash = Math.max(this.flash, 0.3);
+          this.flashColor = '#ffd700';
+          break;
+        case 'burn':
+          for (let k = 0; k < 6; k++) {
+            const a = Math.random() * Math.PI * 2, r = Math.random() * e.radius * 8;
+            this.spawn(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, 0, -0.5 - Math.random() * 0.5, 16, k % 2 ? '#ffb347' : '#e2622e', 2);
+          }
+          break;
+        case 'rampage':
+          this.flash = 0.6;
+          this.flashColor = e.on ? '#5ef2ff' : '#ffffff';
+          this.addShake(e.on ? 6 : 3);
+          if (e.on) this.hitstop = Math.max(this.hitstop, 8);
+          break;
+        case 'shock':
+          this.rings.push({ x: e.x, y: e.y, r: 4, max: 520, color: '#5ef2ff' });
+          this.rings.push({ x: e.x, y: e.y, r: 4, max: 300, color: '#ffffff' });
+          this.addShake(10);
+          this.hitstop = Math.max(this.hitstop, 6);
+          break;
+        case 'site':
+          this.flash = 0.45;
+          this.flashColor = e.won ? '#ffd700' : '#ff2e6c';
+          this.addShake(e.won ? 5 : 2);
+          break;
       }
     }
     // Big moments get a beat of hit-stop, scaled to how much just broke.
@@ -220,6 +283,8 @@ export class Fx {
     }
     for (const r of this.rings) r.r += Math.max(1.5, (r.max - r.r) * 0.3);
     this.rings = this.rings.filter((r) => r.r < r.max);
+    for (const b of this.beams) b.life--;
+    this.beams = this.beams.filter((b) => b.life > 0);
     for (const t of this.trail) t.life--;
     this.trail = this.trail.filter((t) => t.life > 0);
     this.shake *= 0.86;

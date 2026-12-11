@@ -12,7 +12,10 @@ import { COLS, VIEW_W } from '../src/sim/world';
 export function bot(sim: Sim): Input {
   const s = sim.ship;
   const w = sim.world;
-  const input: Input = { mx: 0, my: 0, fire: true, vacuum: true, smash: false, slot: -1, decline: false };
+  const input: Input = {
+    mx: 0, my: 0, fire: true, vacuum: true, smash: false, slot: -1, decline: false,
+    rampage: sim.meter >= 100 && sim.rampage === 0, relic: sim.relics >= 3 && sim.frame % 60 === 0,
+  };
   if (sim.swap) {
     // Replace the most worn graft that the new one can take the place of.
     let best = sim.swap.slots[0];
@@ -43,7 +46,7 @@ export function bot(sim: Sim): Input {
   return input;
 }
 
-const isMain = process.argv[1]?.endsWith('headless.ts');
+const isMain = typeof process !== 'undefined' && !!process.argv?.[1]?.endsWith('headless.ts');
 if (isMain) {
   const seed = Number(process.argv[2] ?? 1) >>> 0;
   const frames = Number(process.argv[3] ?? 60 * 60 * 6);
@@ -60,6 +63,9 @@ if (isMain) {
       if (e.t === 'attach') console.log(tm, 'attach', sim.ship.grafts.map((g) => (g ? `${g.def.id}:${Math.round((100 * g.dur) / g.max)}` : '-')).join(' '));
       if (e.t === 'banner') console.log(tm, 'banner', e.text, '/', e.sub);
       if (e.t === 'bossPhase') console.log(tm, 'boss phase', e.phase);
+      if (e.t === 'site') console.log(tm, e.won ? 'site WON' : 'site lost', 'integrity', 'sector', sim.sector);
+      if (e.t === 'rampage' && e.on) console.log(tm, 'RAMPAGE');
+      if (e.t === 'yank') console.log(tm, 'yanked');
       if (e.t === 'bossDie') console.log(tm, `boss dead after ${((sim.frame - bossIn) / 60).toFixed(0)}s`);
     }
     if (sim.boss?.locked && !bossIn) bossIn = sim.frame;
@@ -69,7 +75,7 @@ if (isMain) {
   }
   const ms = performance.now() - t0;
   console.log({
-    seed, frames, sector: sim.sector, threat: sim.threat, tonnage: sim.tonnage, rattles: sim.rattles,
+    seed, frames, sector: sim.sector, threat: sim.threat, tonnage: sim.tonnage, rattles: sim.rattles, relics: sim.relics, sitesWon: sim.sitesWon,
     grafts: graftCount(sim), peakCells, peakDebris, msPerStep: +(ms / frames).toFixed(4), hash: sim.hash().toString(16),
   });
   console.log(count);

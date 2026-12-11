@@ -6,7 +6,11 @@
    "color": "6",
    "durability": 0.5,
    "intervalMul": 1.3,
-   "huskScrap": 6
+   "huskScrap": 6,
+   "affixes": [
+    0,
+    0
+   ]
   },
   {
    "id": "standard",
@@ -14,7 +18,11 @@
    "color": "8",
    "durability": 1,
    "intervalMul": 1,
-   "huskScrap": 10
+   "huskScrap": 10,
+   "affixes": [
+    0,
+    1
+   ]
   },
   {
    "id": "tuned",
@@ -22,7 +30,11 @@
    "color": "l",
    "durability": 1.25,
    "intervalMul": 0.9,
-   "huskScrap": 16
+   "huskScrap": 16,
+   "affixes": [
+    1,
+    2
+   ]
   },
   {
    "id": "abomination",
@@ -30,7 +42,24 @@
    "color": "i",
    "durability": 1.5,
    "intervalMul": 1,
-   "huskScrap": 30
+   "huskScrap": 30,
+   "affixes": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "prototype",
+   "name": "PROTOTYPE",
+   "color": "r",
+   "durability": 1,
+   "intervalMul": 1,
+   "huskScrap": 20,
+   "affixes": [
+    2,
+    2
+   ],
+   "quirk": true
   }
  ],
  "grafts": [
@@ -113,7 +142,7 @@
    "id": "magnet",
    "name": "MAGNET COIL",
    "slot": "flank",
-   "role": "Bigger vacuum radius",
+   "role": "Bigger vacuum radius, pulls Cells and Relics from afar",
    "wear": {
     "model": "tick",
     "per": 360
@@ -159,6 +188,276 @@
      "damage": 7
     }
    }
+  },
+  {
+   "id": "rail",
+   "name": "RAIL LANCE",
+   "slot": "nose",
+   "role": "Charged piercing beam, cuts a line through cells",
+   "wear": {
+    "model": "pulse",
+    "amount": 0.8
+   },
+   "weapon": {
+    "kind": "rail",
+    "interval": 100,
+    "damage": 6,
+    "speed": 0,
+    "count": 1,
+    "spread": 0,
+    "life": 0
+   }
+  },
+  {
+   "id": "saw",
+   "name": "SAW WINGS",
+   "slot": "wing",
+   "role": "Spinning blades, contact shred, deflects small bullets",
+   "wear": {
+    "model": "burn",
+    "per": 14
+   },
+   "passive": {
+    "saw": {
+     "damage": 1,
+     "every": 4,
+     "half": 7,
+     "deflectWear": 2
+    }
+   }
+  },
+  {
+   "id": "spitter",
+   "name": "MAW SPITTER",
+   "slot": "flank",
+   "role": "Fires carried Scrap as heavy slugs",
+   "wear": {
+    "model": "fire",
+    "per": 5
+   },
+   "weapon": {
+    "kind": "bullet",
+    "interval": 30,
+    "damage": 5,
+    "speed": 6.5,
+    "count": 1,
+    "spread": 0.02,
+    "life": 90,
+    "scrapCost": 2,
+    "heavy": true
+   }
+  },
+  {
+   "id": "shroud",
+   "name": "ION SHROUD",
+   "slot": "aft",
+   "role": "Periodic bubble blocks one projectile",
+   "wear": {
+    "model": "pulse",
+    "amount": 7
+   },
+   "passive": {
+    "shroud": {
+     "recharge": 360
+    }
+   }
+  },
+  {
+   "id": "dronebay",
+   "name": "DRONE BAY",
+   "slot": "aft",
+   "role": "Two gun drones",
+   "wear": {
+    "model": "burn",
+    "per": 150
+   },
+   "weapon": {
+    "kind": "bullet",
+    "interval": 14,
+    "damage": 1,
+    "speed": 6.5,
+    "count": 1,
+    "spread": 0.03,
+    "life": 80,
+    "emitters": [
+     [
+      -20,
+      -2
+     ],
+     [
+      20,
+      -2
+     ]
+    ]
+   }
+  },
+  {
+   "id": "afterburner",
+   "name": "AFTERBURNER",
+   "slot": "aft",
+   "role": "Speed boost, damaging exhaust trail",
+   "wear": {
+    "model": "burn",
+    "per": 150
+   },
+   "mods": {
+    "speedMul": 1.3
+   },
+   "passive": {
+    "exhaust": {
+     "damage": 1,
+     "every": 5
+    }
+   }
+  },
+  {
+   "id": "arc",
+   "name": "CHAIN ARC",
+   "slot": "wing",
+   "role": "Lightning jumps between enemies and fuel cells",
+   "wear": {
+    "model": "fire",
+    "per": 4
+   },
+   "weapon": {
+    "kind": "arc",
+    "interval": 40,
+    "damage": 2,
+    "speed": 0,
+    "count": 1,
+    "spread": 0,
+    "life": 0,
+    "range": 120,
+    "jumps": 3
+   }
+  },
+  {
+   "id": "grabarm",
+   "name": "GRAB ARM",
+   "slot": "flank",
+   "role": "Pulls debris and enemies to you",
+   "signatureOf": "gantry",
+   "wear": {
+    "model": "tick",
+    "per": 300
+   },
+   "mods": {
+    "vacuumRangeMul": 1.3
+   },
+   "passive": {
+    "tractor": {
+     "range": 95,
+     "crushEvery": 20
+    }
+   }
+  },
+  {
+   "id": "slagcannon",
+   "name": "SLAG CANNON",
+   "slot": "nose",
+   "role": "Lobbed slag leaves burning ground",
+   "signatureOf": "smelter",
+   "wear": {
+    "model": "fire",
+    "per": 2
+   },
+   "weapon": {
+    "kind": "lob",
+    "interval": 80,
+    "damage": 3,
+    "speed": 5.4,
+    "count": 1,
+    "spread": 0.03,
+    "life": 120,
+    "blast": {
+     "radius": 3,
+     "damage": 5
+    },
+    "burn": {
+     "ticks": 8,
+     "every": 18,
+     "radius": 2,
+     "damage": 2
+    }
+   }
+  }
+ ],
+ "affixes": [
+  {
+   "id": "overtuned",
+   "name": "OVERTUNED",
+   "text": "+25% DAMAGE -30% DURABILITY",
+   "dmgMul": 1.25,
+   "durMul": 0.7
+  },
+  {
+   "id": "reinforced",
+   "name": "REINFORCED",
+   "text": "+50% DURABILITY -10% DAMAGE",
+   "dmgMul": 0.9,
+   "durMul": 1.5
+  },
+  {
+   "id": "hotwired",
+   "name": "HOT-WIRED",
+   "text": "+30% FIRE RATE +30% WEAR",
+   "intervalMul": 0.77,
+   "wearMul": 1.3,
+   "weaponOnly": true
+  },
+  {
+   "id": "greasy",
+   "name": "GREASY",
+   "text": "-25% WEAR -10% FIRE RATE",
+   "intervalMul": 1.11,
+   "wearMul": 0.75
+  },
+  {
+   "id": "hungry",
+   "name": "HUNGRY",
+   "text": "+SUCTION, 10% OF SCRAP MENDS IT",
+   "vacMul": 1.25,
+   "hungry": 0.1
+  },
+  {
+   "id": "volatile",
+   "name": "VOLATILE",
+   "text": "HUGE BLAST WHEN IT BREAKS",
+   "breakBlast": {
+    "radius": 5,
+    "damage": 9
+   }
+  },
+  {
+   "id": "salvage",
+   "name": "SALVAGE-GRADE",
+   "text": "EXTRA SCRAP WHEN IT BREAKS",
+   "huskScrapMul": 2.5
+  },
+  {
+   "id": "heavy",
+   "name": "HEAVY",
+   "text": "+SMASH DAMAGE -MOVE SPEED",
+   "ramBonus": 3,
+   "speedMul": 0.93
+  }
+ ],
+ "quirks": [
+  {
+   "id": "twin",
+   "name": "TWIN",
+   "text": "FIRES DOUBLE, WEARS FASTER",
+   "weaponOnly": true
+  },
+  {
+   "id": "leech",
+   "name": "LEECH",
+   "text": "KILLS MEND IT"
+  },
+  {
+   "id": "phoenix",
+   "name": "PHOENIX",
+   "text": "SURVIVES ITS FIRST BREAK"
   }
  ]
 }

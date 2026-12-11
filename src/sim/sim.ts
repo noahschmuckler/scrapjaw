@@ -4,8 +4,8 @@ import { Director } from './director';
 import { damageEnemy, Enemy, hurtEnemiesIn, spawnEnemy, stepBoss, stepEnemies, stepEnemyBullets, stepOccupants } from './enemies';
 import type { BossDef } from './gen';
 import {
-  addScrap, coreStrike, dropPickup, Graft, graftCount, Husk, makeGraft, onSmash, Pickup, resolveSwap, rollCrate,
-  shipMods, SLOTS, STANDARD, stepGrafts, stepHusks, stepPickups, stress,
+  addScrap, burnDef, coreStrike, dropPickup, Graft, graftCount, Husk, makeGraft, nearestGraft, onSmash, Pickup, resolveSwap, rollCrate,
+  shipMods, STANDARD, stepGrafts, stepHusks, stepPickups, stress, useRelic,
 } from './grafts';
 import { BOSSCORE, CACHE, MATERIALS } from './materials';
 import { Rng } from './rng';
@@ -26,9 +26,13 @@ export interface Input {
   slot: number;
   /** Edge-triggered: decline a swap prompt. */
   decline: boolean;
+  /** Edge-triggered: unleash Rampage (only when the meter is full). */
+  rampage: boolean;
+  /** Edge-triggered: spend Relics (reroll a boss cache, or fully restore the Mend-focus graft). */
+  relic: boolean;
 }
 
-export const NO_INPUT: Input = { mx: 0, my: 0, fire: false, vacuum: false, smash: false, slot: -1, decline: false };
+export const NO_INPUT: Input = { mx: 0, my: 0, fire: false, vacuum: false, smash: false, slot: -1, decline: false, rampage: false, relic: false };
 
 export const enum Dmg {
   Bullet,
@@ -41,6 +45,7 @@ export const enum Debris {
   Scrap,
   Cell,
   Spark,
+  Relic,
 }
 
 /** Things that happened this step, for the presentation layer (fx, audio). Never read by the sim. */
@@ -73,7 +78,19 @@ export type SimEvent =
   | { t: 'bossDie'; x: number; y: number }
   | { t: 'cache' }
   | { t: 'crate'; x: number; y: number }
-  | { t: 'banner'; text: string; sub: string };
+  | { t: 'banner'; text: string; sub: string }
+  | { t: 'rail'; x: number; y: number }
+  | { t: 'arc'; pts: number[] }
+  | { t: 'deflect'; x: number; y: number }
+  | { t: 'shroud'; x: number; y: number }
+  | { t: 'shroudUp' }
+  | { t: 'yank'; x: number; y: number }
+  | { t: 'relicUse'; x: number; y: number; reroll: boolean }
+  | { t: 'burn'; x: number; y: number; radius: number }
+  | { t: 'rampage'; on: boolean }
+  | { t: 'shock'; x: number; y: number }
+  | { t: 'site'; won: boolean }
+  | { t: 'wave' };
 
 export interface BossState {
   def: BossDef;
@@ -92,9 +109,28 @@ export interface BossState {
   /** Frames since the core died (0 = alive). */
   dying: number;
   cacheGroup: number;
+  firstKill: boolean;
+  rerolled: boolean;
+  /** Slag wave (Smelter-Eye): frames until it drops (0 = none pending) and where the safe gap is. */
+  waveT: number;
+  waveGap: number;
   done: boolean;
   cx: number;
   cy: number;
+}
+
+/** A Demolition Site: the camera locks on a huge structure until it is wrecked or time runs out. */
+export interface SiteState {
+  bottomRow: number;
+  entered: boolean;
+  locked: boolean;
+  /** Cell count when the camera locked. */
+  initial: number;
+  turrets0: number;
+  timer: number;
+  /** Fraction of the structure still standing. */
+  integrity: number;
+  done: boolean;
 }
 
 const MAX_BULLETS = 384;
@@ -113,6 +149,8 @@ interface Blast {
   friendly: boolean;
   /** An enemy bomb: Stresses the ship if it is in range. */
   hostile: boolean;
+  /** A lick of burning ground: quiet, no shove. */
+  burn: boolean;
 }
 
 export class Sim {
@@ -137,6 +175,7 @@ export class Sim {
     /** Slot the player asked repairs to go to, or -1 for "whatever is worst". */
     mendFocus: -1,
     pinned: 0,
+    moving: false,
   };
 
   // Player bullets (struct of arrays, swap-remove).
@@ -146,7 +185,7 @@ export class Sim {
   readonly bvy = new Float32Array(MAX_BULLETS);
   readonly bdmg = new Uint8Array(MAX_BULLETS);
   readonly blife = new Int16Array(MAX_BULLETS);
-  /** 0 = bullet, 1 = lobbed bomb. */
+  /** 0 = bullet, 1 = lobbed bomb, 2 = lobbed slag (leaves burning ground), 3 = heavy slug. */
   readonly bkind = new Uint8Array(MAX_BULLETS);
   readonly bblastR = new Uint8Array(MAX_BULLETS);
   readonly bblastD = new Uint8Array(MAX_BULLETS);
@@ -170,13 +209,22 @@ export class Sim {
   debrisCount = 0;
 
   private blasts: Blast[] = [];
+  /** Brittle cells waiting to take a crack from a neighbour that just shattered (screen px + delay). */
+  private cracks: { x: number; y: number; t: number }[] = [];
   enemies: Enemy[] = [];
   husks: Husk[] = [];
   pickups: Pickup[] = [];
   /** A graft was picked up for a full slot: time is slowed until the player chooses. */
   swap: { pickup: Pickup; slots: number[]; t: number } | null = null;
   boss: BossState | null = null;
+  site: SiteState | null = null;
   bossKills = 0;
+  sitesWon = 0;
+  /** Index into BIOMES for the current sector. */
+  biome = 0;
+  /** Frames of Rampage left (0 = not rampaging). */
+  rampage = 0;
+  relics = 0;
   bossesBeaten: string[] = [];
   groupSeq = 0;
 
@@ -197,7 +245,7 @@ export class Sim {
     this.rng = new Rng(seed);
     // OPEN: the run starts with one Standard Vulcan Pod so the wear/Mend loop is live from the first second.
     this.ship.grafts[2] = makeGraft('vulcan', STANDARD);
-    this.events.push({ t: 'banner', text: 'SECTOR 1', sub: 'ORBITAL SLUMS' });
+
   }
 
   get havoc(): number {
@@ -228,6 +276,12 @@ export class Sim {
       this.ship.mendFocus = this.ship.mendFocus === input.slot || !this.ship.grafts[input.slot] ? -1 : input.slot;
     }
     this.frame++;
+    if (input.relic) useRelic(this);
+    if (input.rampage && this.rampage === 0 && this.meter >= T.cargo.meterMax) {
+      this.meter = 0;
+      this.rampage = T.rampage.frames;
+      this.events.push({ t: 'rampage', on: true });
+    }
 
     const dy = this.director.step(this);
     this.scrollBy(dy);
@@ -239,6 +293,7 @@ export class Sim {
     stepEnemies(this);
     stepEnemyBullets(this);
     this.stepBlasts();
+    this.stepCracks();
     const fallen = this.collapse.step(this.world, T.budgets.collapseNodesPerStep);
     if (fallen) this.dropComponents(fallen);
     this.stepSlabs();
@@ -246,7 +301,20 @@ export class Sim {
     stepHusks(this, dy);
     stepPickups(this, dy);
 
+    if (this.rampage > 0 && --this.rampage === 0) this.shockwave();
     if (this.havocTimer > 0 && --this.havocTimer === 0) this.havocChain = 0;
+  }
+
+  /** Rampage ends with a shockwave that cracks every cell on screen by 1 hp. */
+  private shockwave(): void {
+    const w = this.world;
+    for (let r = Math.max(0, w.rowOf(0)); r <= Math.min(ROWS - 1, w.rowOf(VIEW_H)); r++) {
+      for (let c = 0; c < COLS; c++) this.hitCell(r * COLS + c, T.rampage.shockDamage, Dmg.Ram, 0, 0);
+    }
+    for (const e of this.enemies) damageEnemy(this, e, T.rampage.enemyShock);
+    this.enemyBulletCount = 0;
+    this.events.push({ t: 'shock', x: this.ship.x, y: this.ship.y });
+    this.events.push({ t: 'rampage', on: false });
   }
 
   // ---------------------------------------------------------------- scrolling
@@ -262,6 +330,7 @@ export class Sim {
     if (dy === 0) return;
     this.altitude += dy;
     for (const b of this.blasts) b.y += dy;
+    for (const c of this.cracks) c.y += dy;
   }
 
   // ---------------------------------------------------------------- ship
@@ -284,7 +353,8 @@ export class Sim {
       if (len > 0.3) (s.dashX = mx / len), (s.dashY = my / len);
       else (s.dashX = 0), (s.dashY = -1);
       s.dashT = T.smash.dashFrames;
-      s.smashCd = s.smashMax = Math.round(T.smash.cooldown * mods.smashCdMul);
+      // Rampage: no Smash cooldown beyond the dash itself.
+      s.smashCd = s.smashMax = this.rampage > 0 ? T.smash.dashFrames + 2 : Math.round(T.smash.cooldown * mods.smashCdMul);
       onSmash(this);
       this.events.push({ t: 'smash', x: s.x, y: s.y });
     }
@@ -308,7 +378,7 @@ export class Sim {
         vx = vy = 0;
       }
     } else {
-      const speed = T.ship.speed * (s.vacuuming ? T.ship.vacuumSlow : 1);
+      const speed = T.ship.speed * mods.speed * (s.vacuuming ? T.ship.vacuumSlow : 1);
       vx = mx * speed + s.kx;
       vy = my * speed + s.ky;
     }
@@ -316,14 +386,34 @@ export class Sim {
     s.ky *= 0.85;
     if (Math.abs(s.kx) < 0.05) s.kx = 0;
     if (Math.abs(s.ky) < 0.05) s.ky = 0;
+    if (this.rampage > 0) this.rampageContact();
+    s.moving = Math.hypot(mx, my) > 0.2 || s.dashT > 0;
     this.moveShip(vx, vy);
 
     // The Core's own weak, wear-free gun.
     if (input.fire && s.fireCd === 0 && s.dashT === 0) {
       s.fireCd = T.ship.fireInterval;
-      for (const ox of [-3, 3]) this.addBullet(s.x + ox, s.y - 8, 0, -T.ship.bulletSpeed, T.ship.bulletDamage, 90, 0, 0, 0);
+      const dmg = this.rampage > 0 ? this.rng.roundP(T.ship.bulletDamage * T.rampage.damageMul) : T.ship.bulletDamage;
+      for (const ox of [-3, 3]) this.addBullet(s.x + ox, s.y - 8, 0, -T.ship.bulletSpeed, dmg, 90, 0, 0, 0);
       this.events.push({ t: 'shoot', heavy: false });
     }
+  }
+
+  /** Rampage: the swollen Core is untouchable and plows through anything with 3 hp or less. */
+  private rampageContact(): void {
+    const s = this.ship;
+    const w = this.world;
+    s.iframes = Math.max(s.iframes, 2);
+    const half = T.ship.bodyHalf * T.rampage.scale + 3;
+    const c0 = Math.max(0, colOf(s.x - half)), c1 = Math.min(COLS - 1, colOf(s.x + half));
+    const r0 = Math.max(0, w.rowOf(s.y - half)), r1 = Math.min(ROWS - 1, w.rowOf(s.y + half));
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const i = r * COLS + c;
+        if (w.mat[i] && w.hp[i] <= T.rampage.contactHp) this.hitCell(i, 99, Dmg.Ram, 0, -1);
+      }
+    }
+    hurtEnemiesIn(this, s.x, s.y, half, 2);
   }
 
   /**
@@ -515,13 +605,19 @@ export class Sim {
     this.tonnage += M.tonnage * this.havoc;
     this.bumpHavoc();
     for (let k = 0; k < M.scrap; k++) this.scatter(Debris.Scrap, x, y, vx, vy, 1);
-    for (let k = 0; k < M.cells; k++) this.scatter(Debris.Cell, x, y, vx, vy, 4);
+    // A fractional payout is a chance of one more.
+    for (let k = this.rng.roundP(M.cells); k > 0; k--) this.scatter(Debris.Cell, x, y, vx, vy, 4);
     for (let k = 0; k < M.sparks; k++) this.scatter(Debris.Spark, x, y, vx, vy, 1);
     if (M.blast) {
       // Chained detonations wait out a short fuse so the chain visibly ripples.
       const timer = type === Dmg.Blast ? M.blast.fuse + this.rng.int(3) : 1;
       this.addBlast(x, y, M.blast.radius, M.blast.damage, timer);
     }
+    if (M.brittle) {
+      // Brittle: the shock runs into the neighbours a beat later, so sheets shatter in a ripple.
+      for (const [ox, oy] of [[-CELL, 0], [CELL, 0], [0, -CELL], [0, CELL]]) this.cracks.push({ x: x + ox, y: y + oy, t: 3 });
+    }
+    if (M.tonnage >= 3 && !M.behavior && this.rng.chance(T.relic.cellChance)) this.scatter(Debris.Relic, x, y, vx, vy, 1);
     if (m === CACHE) {
       // A salvage crate: whatever was inside floats free.
       dropPickup(this, x, y, rollCrate(this), T.graft.pickupFrames);
@@ -591,7 +687,7 @@ export class Sim {
 
   private stepBullets(): void {
     for (let i = this.bulletCount - 1; i >= 0; i--) {
-      const lob = this.bkind[i] === 1;
+      const lob = this.bkind[i] === 1 || this.bkind[i] === 2;
       const vx = this.bvx[i], vy = this.bvy[i];
       const x0 = this.bx[i], y0 = this.by[i];
       const dmg = this.bdmg[i];
@@ -615,7 +711,11 @@ export class Sim {
         if (this.bvy[i] > -0.4) spent = true;
       }
       if (hit !== HIT_NONE || spent || y < -8 || x < -8 || x > VIEW_W + 8) {
-        if (lob && y > -8) this.addBlast(x, y, this.bblastR[i], this.bblastD[i], 1, true);
+        if (lob && y > -8) {
+          this.addBlast(x, y, this.bblastR[i], this.bblastD[i], 1, true);
+          const bz = burnDef(this.bkind[i]);
+          if (bz) for (let k = 1; k <= bz.ticks; k++) this.addBlast(x, y, bz.radius, bz.damage, 1 + k * bz.every, true, false, true);
+        }
         const last = --this.bulletCount;
         this.bx[i] = this.bx[last];
         this.by[i] = this.by[last];
@@ -632,8 +732,93 @@ export class Sim {
 
   // ---------------------------------------------------------------- blasts
 
-  addBlast(x: number, y: number, radius: number, damage: number, timer: number, friendly = false, hostile = false): void {
-    this.blasts.push({ x, y, radius, damage, timer, friendly, hostile });
+  addBlast(x: number, y: number, radius: number, damage: number, timer: number, friendly = false, hostile = false, burn = false): void {
+    this.blasts.push({ x, y, radius, damage, timer, friendly, hostile, burn });
+  }
+
+  private stepCracks(): void {
+    if (this.cracks.length === 0) return;
+    const w = this.world;
+    const due = this.cracks.filter((c) => --c.t <= 0);
+    this.cracks = this.cracks.filter((c) => c.t > 0);
+    for (const c of due) {
+      const col = colOf(c.x), row = w.rowOf(c.y);
+      if (w.solidAt(col, row) && MATERIALS[w.mat[row * COLS + col]].brittle) this.hitCell(row * COLS + col, 1, Dmg.Crush, 0, 0.3);
+    }
+  }
+
+  // ---------------------------------------------------------------- hooks for grafts
+
+  /** Damage whatever is at a screen pixel; true if something was there. */
+  damageAt(px: number, py: number, dmg: number, type: Dmg): boolean {
+    return this.hitAt(px, py, dmg, type, 0, 0) !== HIT_NONE;
+  }
+
+  hurtEnemy(e: Enemy, dmg: number): void {
+    damageEnemy(this, e, dmg);
+  }
+
+  /** Contact shredding (Saw Wings, exhaust): cells and enemies inside a square. Returns how many things it bit. */
+  sawAt(x: number, y: number, half: number, dmg: number): number {
+    let hits = 0;
+    for (let py = y - half; py <= y + half; py += CELL - 1) {
+      for (let px = x - half; px <= x + half; px += CELL - 1) {
+        const res = this.hitAt(px, py, dmg, Dmg.Crush, 0, 0);
+        if (res === HIT_DAMAGED || res === HIT_DESTROYED) hits++;
+      }
+    }
+    for (const e of this.enemies) {
+      if (e.hp > 0 && Math.abs(e.x - x) < half + e.def.radius && Math.abs(e.y - y) < half + e.def.radius) {
+        damageEnemy(this, e, dmg);
+        hits++;
+      }
+    }
+    return hits;
+  }
+
+  /** Rail Lance: a piercing beam straight up. It cuts every cell in its column, armor included. */
+  railShot(x: number, y: number, dmg: number): void {
+    for (let py = y; py > -CELL; py -= CELL) this.hitAt(x, py, dmg, Dmg.Ram, 0, -1);
+    for (const e of this.enemies) if (e.hp > 0 && e.y < y && Math.abs(e.x - x) < e.def.radius + 3) damageEnemy(this, e, dmg);
+    this.events.push({ t: 'rail', x, y });
+  }
+
+  /** Chain Arc: lightning to the nearest enemy, jumping on to more enemies and into fuel. False if nothing is in reach. */
+  arcShot(x: number, y: number, dmg: number, range: number, jumps: number): boolean {
+    const pts = [x, y];
+    const seen = new Set<Enemy>();
+    let cx = x, cy = y, reach = range;
+    for (let j = 0; j <= jumps; j++) {
+      let best: Enemy | null = null, bestD = reach;
+      for (const e of this.enemies) {
+        const d = Math.hypot(e.x - cx, e.y - cy);
+        if (e.hp > 0 && !seen.has(e) && e.y > 0 && d < bestD) (best = e), (bestD = d);
+      }
+      if (!best) break;
+      seen.add(best);
+      (cx = best.x), (cy = best.y);
+      pts.push(cx, cy);
+      damageEnemy(this, best, dmg);
+      reach = 60;
+    }
+    // Then it grounds itself in the nearest fuel.
+    const w = this.world;
+    let fi = -1, fd = seen.size ? 60 : range;
+    for (let r = Math.max(0, w.rowOf(cy - fd)); r <= Math.min(ROWS - 1, w.rowOf(cy + fd)); r++) {
+      for (let c = 0; c < COLS; c++) {
+        const m = w.mat[r * COLS + c];
+        if (!m || !MATERIALS[m].blast || MATERIALS[m].behavior) continue;
+        const d = Math.hypot(cellX(c) + 4 - cx, w.cellY(r) + 4 - cy);
+        if (d < fd && w.cellY(r) > 0) (fi = r * COLS + c), (fd = d);
+      }
+    }
+    if (fi >= 0) {
+      pts.push(cellX(fi % COLS) + 4, w.cellY((fi / COLS) | 0) + 4);
+      this.hitCell(fi, dmg, Dmg.Bullet, 0, 0);
+    }
+    if (pts.length === 2) return false;
+    this.events.push({ t: 'arc', pts });
+    return true;
   }
 
   private stepBlasts(): void {
@@ -687,6 +872,10 @@ export class Sim {
       this.dvx[i] += (ex / d) * f;
       this.dvy[i] += (ey / d) * f;
     }
+    if (b.burn) {
+      this.events.push({ t: 'burn', x: b.x, y: b.y, radius: R });
+      return;
+    }
     const sx = this.ship.x - b.x, sy = this.ship.y - b.y;
     const sd = Math.hypot(sx, sy);
     if (!b.friendly && sd < reach + 8 && sd > 0.01) {
@@ -696,12 +885,7 @@ export class Sim {
       this.ship.ky += (sy / sd) * f;
       if (b.hostile && this.ship.iframes === 0) {
         // The graft facing the bomb takes it; a Bare Core Rattles.
-        let best = -1, bestD = 1e9;
-        for (let i = 0; i < SLOTS.length; i++) {
-          if (!this.ship.grafts[i]) continue;
-          const d = Math.hypot(this.ship.x + SLOTS[i].ox - b.x, this.ship.y + SLOTS[i].oy - b.y);
-          if (d < bestD) (best = i), (bestD = d);
-        }
+        const best = nearestGraft(this, b.x, b.y);
         if (best < 0) this.rattle();
         else {
           stress(this, best, this.stressAmount());
@@ -870,6 +1054,10 @@ export class Sim {
         const a = 0.1 + 0.5 * (1 - d / range);
         vx = vx * 0.9 + (ex / d) * a;
         vy = vy * 0.9 + (ey / d) * a;
+      } else if (d < mods.tractor || (mods.passive > 1 && this.dkind[i] !== Debris.Scrap && d < passive * 3.5)) {
+        // Grab Arm reels in everything nearby; a Magnet Coil reaches out for Cells and Relics.
+        vx = vx * 0.92 + (ex / d) * 0.16;
+        vy = vy * 0.92 + (ey / d) * 0.16;
       }
       if (collected) this.collect(this.dkind[i] as Debris, this.dval[i]);
       else {
@@ -896,6 +1084,7 @@ export class Sim {
   private collect(kind: Debris, val: number): void {
     if (kind === Debris.Scrap) addScrap(this, val);
     else if (kind === Debris.Cell) this.meter = Math.min(T.cargo.meterMax, this.meter + val);
+    else if (kind === Debris.Relic) this.relics = Math.min(T.relic.max, this.relics + val);
     this.tonnage += val * this.havoc;
     this.events.push({ t: 'pickup', kind });
   }
@@ -923,6 +1112,8 @@ export class Sim {
     mix(this.tonnage);
     mix(this.scrap);
     mix(this.meter);
+    mix(this.relics);
+    mix(this.rampage);
     mix(this.rng.state);
     return h >>> 0;
   }

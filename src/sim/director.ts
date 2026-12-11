@@ -1,26 +1,30 @@
-import { BOSSES, Chunk, genBoss, genSlums } from './gen';
-import { BOSSCORE } from './materials';
+import { BIOMES, BOSSES, Chunk, genBoss, genFlow, genSite, genWreck } from './gen';
+import { dropPickup, rollSite } from './grafts';
+import { BOSSCORE, TURRET } from './materials';
 import type { Sim } from './sim';
-import { T } from './sim';
+import { Debris, T } from './sim';
 import { COLS, TOP } from './world';
 
 interface Row {
   mat: Uint8Array | null;
   flags: Uint8Array | null;
-  /** 1 = a row of the boss, 2 = its last (top) row. */
-  boss: number;
+  /** 1 = a row of the boss or Site, 2 = its last (top) row. */
+  mark: number;
 }
+
+export type LegType = 'flow' | 'site' | 'wreck' | 'boss';
 
 /**
  * Run structure: strings legs into sectors, streams generated rows into the top of
  * the grid as the camera climbs, and sends in enemy waves.
  *
- * M1 sector: Flow x3 through Orbital Slums, then the Haulmother.
+ * Sector: Flow, Flow, Site, Flow, Wreck, Flow, Site, Boss (tuning.run.sequence),
+ * one biome per sector, Threat +1 after each boss.
  */
 export class Director {
   private queue: Row[] = [];
   leg = 0;
-  legType: 'flow' | 'boss' = 'flow';
+  legType: LegType = 'flow';
   legFrames = 0;
   private waveT = T.run.firstWaveFrames;
   private waves = 0;
@@ -28,58 +32,91 @@ export class Director {
   private cacheDue = true;
   /** Set false in tests to get an empty, enemy-free sky. */
   enabled = true;
+  /** Tests can swap in a shorter sector. */
+  sequence = T.run.sequence as LegType[];
 
-  private pushChunk(ch: Chunk, boss = false): void {
+  private pushChunk(ch: Chunk, marked = false): void {
     for (let r = ch.h - 1; r >= ch.minRow; r--) {
       this.queue.push({
         mat: ch.mat.subarray(r * COLS, (r + 1) * COLS),
         flags: ch.flags.subarray(r * COLS, (r + 1) * COLS),
-        boss: boss ? (r === ch.minRow ? 2 : 1) : 0,
+        mark: marked ? (r === ch.minRow ? 2 : 1) : 0,
       });
     }
   }
   private pushGap(n: number): void {
-    for (let k = 0; k < n; k++) this.queue.push({ mat: null, flags: null, boss: 0 });
+    for (let k = 0; k < n; k++) this.queue.push({ mat: null, flags: null, mark: 0 });
+  }
+
+  private bossDef(sim: Sim) {
+    return BOSSES[(sim.sector - 1) % BOSSES.length];
+  }
+
+  /** Begin leg `this.leg` of the sector. */
+  private startLeg(sim: Sim): void {
+    const biome = BIOMES[sim.biome];
+    this.legType = this.sequence[this.leg];
+    this.legFrames = 0;
+    this.cacheDue = true;
+    if (this.legType === 'boss') {
+      this.pushGap(T.run.bossGapRows);
+      this.pushChunk(genBoss(this.bossDef(sim)), true);
+      sim.events.push({ t: 'banner', text: 'WARNING', sub: this.bossDef(sim).name + ' INBOUND' });
+    } else if (this.legType === 'site') {
+      this.pushGap(T.run.siteGapRows);
+      this.pushChunk(genSite(sim.rng, biome, sim.threat), true);
+      sim.events.push({ t: 'banner', text: 'DEMOLITION SITE', sub: 'WRECK IT BEFORE TIME RUNS OUT' });
+    } else if (this.legType === 'wreck') {
+      this.pushGap(5);
+      this.pushChunk(genWreck(sim.rng, biome));
+      this.pushGap(8);
+      sim.events.push({ t: 'banner', text: 'SALVAGE WRECK', sub: 'CRACK IT OPEN FOR GRAFTS' });
+    } else if (this.leg > 0) sim.events.push({ t: 'banner', text: 'LEG ' + (this.leg + 1), sub: biome.name });
+  }
+
+  private nextLeg(sim: Sim): void {
+    if (++this.leg >= this.sequence.length) {
+      // Boss wrecked and the cache dealt with: next sector, next biome.
+      this.leg = 0;
+      sim.sector++;
+      sim.threat++;
+      sim.biome = (sim.sector - 1) % BIOMES.length;
+      this.waveT = T.run.firstWaveFrames;
+      sim.events.push({ t: 'banner', text: 'SECTOR ' + sim.sector, sub: BIOMES[sim.biome].name + ' - THREAT ' + sim.threat });
+    }
+    this.startLeg(sim);
   }
 
   /** Advance one frame; returns how far the world scrolled. */
   step(sim: Sim): number {
     if (!this.enabled) return 0;
-    const boss = sim.boss;
-    if (this.legType === 'flow') {
-      if (this.legFrames === T.run.flowFrames >> 1) this.cacheDue = true;
-      if (++this.legFrames >= T.run.flowFrames) {
-        this.legFrames = 0;
-        this.cacheDue = true;
-        if (++this.leg >= T.run.legsPerSector) {
-          this.legType = 'boss';
-          this.pushGap(T.run.bossGapRows);
-          this.pushChunk(genBoss(BOSSES[(sim.sector - 1) % BOSSES.length]), true);
-          sim.events.push({ t: 'banner', text: 'WARNING', sub: BOSSES[(sim.sector - 1) % BOSSES.length].name + ' INBOUND' });
-        } else sim.events.push({ t: 'banner', text: 'LEG ' + (this.leg + 1), sub: 'ORBITAL SLUMS' });
+    const boss = sim.boss, site = sim.site;
+    if (this.legType === 'flow' || this.legType === 'wreck') {
+      const len = this.legType === 'flow' ? T.run.flowFrames : T.run.wreckFrames;
+      if (this.legFrames === len >> 1 && this.legType === 'flow') this.cacheDue = true;
+      if (++this.legFrames >= len) this.nextLeg(sim);
+      if (--this.waveT <= 0) this.wave(sim, 1);
+    } else if (this.legType === 'site') {
+      if (site?.locked && !site.done) this.stepSite(sim);
+      if (site?.done) {
+        sim.site = null;
+        this.nextLeg(sim);
       }
-      if (--this.waveT <= 0) this.wave(sim);
     } else if (boss?.done) {
-      // Boss wrecked and the cache dealt with: next sector.
       sim.boss = null;
-      sim.sector++;
-      sim.threat++;
-      this.leg = 0;
-      this.legType = 'flow';
-      this.legFrames = 0;
-      this.waveT = T.run.firstWaveFrames;
-      sim.events.push({ t: 'banner', text: 'SECTOR ' + sim.sector, sub: 'THREAT ' + sim.threat });
+      this.nextLeg(sim);
     }
 
-    const dy = boss?.locked && !boss.done ? 0 : T.run.scrollSpeed;
+    const locked = (sim.boss?.locked && !sim.boss.done) || (sim.site?.locked && !sim.site.done);
+    const dy = locked ? 0 : T.run.scrollSpeed;
     if (dy === 0) return 0;
     const w = sim.world;
     w.off += dy;
     while (w.off >= 8) {
       w.off -= 8;
-      if (this.queue.length === 0 && this.legType === 'flow') {
+      if (this.queue.length === 0 && (this.legType === 'flow' || this.legType === 'wreck')) {
         const easy = this.structures === 0;
-        this.pushChunk(genSlums(sim.rng, { cache: this.cacheDue, threat: sim.threat, easy }));
+        this.pushChunk(genFlow(sim.rng, BIOMES[sim.biome], { cache: this.cacheDue, threat: sim.threat, easy }));
         this.pushGap(sim.rng.range(7, 13));
         this.cacheDue = false;
         this.structures++;
@@ -89,32 +126,90 @@ export class Director {
         if (row?.mat) (mat.set(row.mat), flags.set(row.flags!));
       });
       sim.onShift();
-      if (row?.boss) {
-        const def = BOSSES[(sim.sector - 1) % BOSSES.length];
+      if (row?.mark && this.legType === 'boss') {
+        const def = this.bossDef(sim);
         if (!sim.boss) {
           sim.boss = {
             def, bottomRow: -1, h: def.rows.length, entered: false, locked: false,
-            gens: 0, coreHp: 0, coreCells: 0, coreMax: 0, phase: 0, dying: 0, cacheGroup: 0, done: false, cx: 135, cy: 60,
+            gens: 0, coreHp: 0, coreCells: 0, coreMax: 0, phase: 0, dying: 0, cacheGroup: 0,
+            firstKill: false, rerolled: false, waveT: 0, waveGap: 135, done: false, cx: 135, cy: 60,
           };
         }
         const hp = Math.min(255, Math.round(def.coreHp * Math.pow(def.hpPerThreat, sim.threat)));
         for (let c = 0; c < COLS; c++) if (w.mat[c] === BOSSCORE) w.hp[c] = hp;
-        if (row.boss === 2) sim.boss.entered = true;
+        if (row.mark === 2) sim.boss.entered = true;
+      } else if (row?.mark && this.legType === 'site') {
+        if (!sim.site) sim.site = { bottomRow: -1, entered: false, locked: false, initial: 0, turrets0: 0, timer: T.run.siteFrames, integrity: 1, done: false };
+        if (row.mark === 2) sim.site.entered = true;
       }
-      if (sim.boss) {
-        sim.boss.bottomRow++;
+      const b = sim.boss;
+      if (b) {
+        b.bottomRow++;
         // Arena lock: once the whole boss is on screen the camera stops climbing.
-        if (sim.boss.entered && sim.boss.bottomRow - sim.boss.h + 1 >= TOP + 9 && !sim.boss.locked) {
-          sim.boss.locked = true;
-          sim.events.push({ t: 'banner', text: sim.boss.def.name, sub: 'BREAK THE SHIELD GENERATORS' });
+        if (b.entered && b.bottomRow - b.h + 1 >= TOP + 9 && !b.locked) {
+          b.locked = true;
+          sim.events.push({ t: 'banner', text: b.def.name, sub: b.def.hint });
+        }
+      }
+      const s = sim.site;
+      if (s) {
+        s.bottomRow++;
+        if (s.entered && !s.locked && this.siteTop(sim) >= TOP + 8) {
+          s.locked = true;
+          const n = this.siteCount(sim);
+          s.initial = n.cells;
+          s.turrets0 = n.turrets;
         }
       }
     }
     return dy;
   }
 
-  private wave(sim: Sim): void {
-    this.waveT = sim.rng.range(T.run.waveMin, T.run.waveMax);
+  private siteTop(sim: Sim): number {
+    const w = sim.world;
+    for (let r = 0; r <= sim.site!.bottomRow; r++) for (let c = 0; c < COLS; c++) if (w.mat[r * COLS + c]) return r;
+    return 0;
+  }
+
+  /** Cells (standing and falling) and live turrets that still belong to the Site. */
+  private siteCount(sim: Sim): { cells: number; turrets: number } {
+    const w = sim.world;
+    let cells = 0, turrets = 0;
+    for (let i = 0; i < (sim.site!.bottomRow + 1) * COLS; i++) {
+      if (w.mat[i]) cells++;
+      if (w.mat[i] === TURRET) turrets++;
+    }
+    for (const sl of sim.slabs) cells += sl.mass;
+    return { cells, turrets };
+  }
+
+  private stepSite(sim: Sim): void {
+    const s = sim.site!;
+    if (--this.waveT <= 0) this.wave(sim, T.run.siteWaveMul);
+    if (sim.frame % 6 === 0) {
+      const n = this.siteCount(sim);
+      s.integrity = n.cells / Math.max(1, s.initial);
+      // Wrecked: under the integrity goal, or every occupant dug out and destroyed.
+      if (s.integrity <= T.run.siteGoal || (s.turrets0 > 0 && n.turrets === 0)) {
+        s.done = true;
+        sim.sitesWon++;
+        sim.tonnage += 1000 * sim.havoc;
+        sim.scatter(Debris.Relic, 135, 190, 0, 0, 1);
+        dropPickup(sim, 135, 220, rollSite(sim), T.graft.pickupFrames);
+        sim.events.push({ t: 'site', won: true });
+        sim.events.push({ t: 'banner', text: 'SITE WRECKED', sub: 'RELIC AND GRAFT RECOVERED' });
+        return;
+      }
+    }
+    if (--s.timer <= 0) {
+      s.done = true;
+      sim.events.push({ t: 'site', won: false });
+      sim.events.push({ t: 'banner', text: 'OUT OF TIME', sub: 'NO SALVAGE FROM THIS SITE' });
+    }
+  }
+
+  private wave(sim: Sim, slow: number): void {
+    this.waveT = Math.round(sim.rng.range(T.run.waveMin, T.run.waveMax) * slow);
     this.waves++;
     const x0 = sim.rng.range(50, 220);
     // Swarm drones come in a V.

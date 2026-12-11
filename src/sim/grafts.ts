@@ -5,6 +5,26 @@ import { Debris, T } from './sim';
 
 export type SlotKind = 'nose' | 'wing' | 'flank' | 'aft';
 
+export interface WeaponDef {
+  kind: 'bullet' | 'lob' | 'rail' | 'arc';
+  interval: number;
+  damage: number;
+  speed: number;
+  count: number;
+  spread: number;
+  life: number;
+  blast?: { radius: number; damage: number };
+  /** Lobbed shots that leave burning ground: a string of small blasts where they land. */
+  burn?: { ticks: number; every: number; radius: number; damage: number };
+  /** Carried Scrap spent per shot; no Scrap, no shot. */
+  scrapCost?: number;
+  heavy?: boolean;
+  /** Muzzle offsets from the Core, instead of the graft's own slot (gun drones). */
+  emitters?: number[][];
+  range?: number;
+  jumps?: number;
+}
+
 export interface GraftDef {
   id: string;
   name: string;
@@ -12,17 +32,14 @@ export interface GraftDef {
   role: string;
   signatureOf?: string;
   wear: { model: 'fire' | 'pulse' | 'burn' | 'tick' | 'stress'; per?: number; amount?: number; stressMul?: number };
-  weapon?: {
-    kind: 'bullet' | 'lob';
-    interval: number;
-    damage: number;
-    speed: number;
-    count: number;
-    spread: number;
-    life: number;
-    blast?: { radius: number; damage: number };
+  weapon?: WeaponDef;
+  mods?: { ramPower?: number; smashCooldownMul?: number; vacuumRangeMul?: number; passiveRadiusMul?: number; soak?: number; speedMul?: number };
+  passive?: {
+    saw?: { damage: number; every: number; half: number; deflectWear: number };
+    shroud?: { recharge: number };
+    exhaust?: { damage: number; every: number };
+    tractor?: { range: number; crushEvery: number };
   };
-  mods?: { ramPower?: number; smashCooldownMul?: number; vacuumRangeMul?: number; passiveRadiusMul?: number; soak?: number };
 }
 
 export interface Rarity {
@@ -32,11 +49,33 @@ export interface Rarity {
   durability: number;
   intervalMul: number;
   huskScrap: number;
+  /** Min and max number of affixes. */
+  affixes: number[];
+  quirk?: boolean;
+}
+
+export interface AffixDef {
+  id: string;
+  name: string;
+  text: string;
+  dmgMul?: number;
+  durMul?: number;
+  intervalMul?: number;
+  wearMul?: number;
+  vacMul?: number;
+  hungry?: number;
+  breakBlast?: { radius: number; damage: number };
+  huskScrapMul?: number;
+  ramBonus?: number;
+  speedMul?: number;
+  weaponOnly?: boolean;
 }
 
 export const GRAFT_DEFS = data.grafts as GraftDef[];
 export const RARITIES = data.rarities as Rarity[];
-export const JUNK = 0, STANDARD = 1, TUNED = 2, ABOMINATION = 3;
+export const AFFIXES = data.affixes as AffixDef[];
+export const QUIRKS = data.quirks as { id: string; name: string; text: string; weaponOnly?: boolean }[];
+export const JUNK = 0, STANDARD = 1, TUNED = 2, ABOMINATION = 3, PROTOTYPE = 4;
 
 export const graftDef = (id: string): GraftDef => {
   const d = GRAFT_DEFS.find((g) => g.id === id);
@@ -59,12 +98,26 @@ const CORE_HALF = 2.5;
 export interface Graft {
   def: GraftDef;
   rarity: number;
+  affixes: AffixDef[];
+  /** Prototype's one weird mechanic ('' for none). */
+  quirk: string;
+  /** Item level: the Threat it dropped at. */
+  level: number;
   max: number;
   dur: number;
+  dmgMul: number;
+  intervalMul: number;
+  wearMul: number;
   /** Frames until the weapon can fire again. */
   cd: number;
   /** Activations since attach, for per-N-shots wear. */
   uses: number;
+  /** Frames of activity banked toward the next point of Burn wear. */
+  burnT: number;
+  /** Ion Shroud: frames until the bubble is back (0 = up). */
+  charge: number;
+  /** Phoenix quirk already used. */
+  spent: boolean;
 }
 
 export interface Husk {
@@ -89,10 +142,40 @@ export interface Pickup {
   snooze: number;
 }
 
-export function makeGraft(id: string, rarity: number): Graft {
+export function makeGraft(id: string, rarity: number, affixIds: string[] = [], quirk = '', level = 0): Graft {
   const def = graftDef(id);
-  const max = Math.round(T.graft.baseDurability * RARITIES[rarity].durability);
-  return { def, rarity, max, dur: max, cd: 0, uses: 0 };
+  const affixes = affixIds.map((a) => AFFIXES.find((x) => x.id === a)!);
+  let dur = T.graft.baseDurability * RARITIES[rarity].durability;
+  let dmgMul = Math.pow(T.graft.levelDamage, level), intervalMul = RARITIES[rarity].intervalMul, wearMul = 1;
+  for (const a of affixes) {
+    dur *= a.durMul ?? 1;
+    dmgMul *= a.dmgMul ?? 1;
+    intervalMul *= a.intervalMul ?? 1;
+    wearMul *= a.wearMul ?? 1;
+  }
+  if (quirk === 'twin') wearMul *= T.graft.twinWear;
+  const max = Math.round(dur);
+  return { def, rarity, affixes, quirk, level, max, dur: max, dmgMul, intervalMul, wearMul, cd: 0, uses: 0, burnT: 0, charge: 0, spent: false };
+}
+
+/** A fresh drop: affixes (and a Prototype's quirk) are rolled, item level = current Threat. */
+export function rollGraft(sim: Sim, def: GraftDef, rarity: number): Graft {
+  const R = RARITIES[rarity];
+  const n = sim.rng.range(R.affixes[0], R.affixes[1]);
+  const pool = AFFIXES.filter((a) => !a.weaponOnly || def.weapon);
+  const ids: string[] = [];
+  while (ids.length < n && pool.length) ids.push(pool.splice(sim.rng.int(pool.length), 1)[0].id);
+  // Opposites cancel into noise; keep the first of the pair.
+  const clean = ids.filter((id, k) => !(id === 'reinforced' && ids.indexOf('overtuned') >= 0 && ids.indexOf('overtuned') < k) &&
+    !(id === 'overtuned' && ids.indexOf('reinforced') >= 0 && ids.indexOf('reinforced') < k) &&
+    !(id === 'greasy' && ids.indexOf('hotwired') >= 0 && ids.indexOf('hotwired') < k) &&
+    !(id === 'hotwired' && ids.indexOf('greasy') >= 0 && ids.indexOf('greasy') < k));
+  let quirk = '';
+  if (R.quirk) {
+    const qs = QUIRKS.filter((q) => !q.weaponOnly || (def.weapon && (def.weapon.kind === 'bullet' || def.weapon.kind === 'lob')));
+    quirk = qs[sim.rng.int(qs.length)].id;
+  }
+  return makeGraft(def.id, rarity, clean, quirk, sim.threat);
 }
 
 export function graftCount(sim: Sim): number {
@@ -103,17 +186,26 @@ export function graftCount(sim: Sim): number {
 
 /** Combined passive modifiers of everything bolted on. */
 export function shipMods(sim: Sim) {
-  let ramPower = T.smash.ramPower, smashCdMul = 1, vacRange = 1, passive = 1, soak = 0, soakSlot = -1;
+  let ramPower = T.smash.ramPower, ramBonus = 0, smashCdMul = 1, vacRange = 1, passive = 1, soak = 0, soakSlot = -1, speed = 1, tractor = 0;
   sim.ship.grafts.forEach((g, i) => {
-    const m = g?.def.mods;
+    if (!g) return;
+    for (const a of g.affixes) {
+      vacRange *= a.vacMul ?? 1;
+      ramBonus += a.ramBonus ?? 0;
+      speed *= a.speedMul ?? 1;
+    }
+    if (g.def.passive?.tractor) tractor = Math.max(tractor, g.def.passive.tractor.range);
+    const m = g.def.mods;
     if (!m) return;
     if (m.ramPower) ramPower = Math.max(ramPower, m.ramPower);
     if (m.smashCooldownMul) smashCdMul *= m.smashCooldownMul;
     if (m.vacuumRangeMul) vacRange *= m.vacuumRangeMul;
     if (m.passiveRadiusMul) passive *= m.passiveRadiusMul;
+    if (m.speedMul) speed *= m.speedMul;
     if (m.soak && m.soak > soak) (soak = m.soak), (soakSlot = i);
   });
-  return { ramPower, smashCdMul, vacRange, passive, soak, soakSlot };
+  if (sim.rampage > 0) vacRange *= T.rampage.vacuumMul;
+  return { ramPower: ramPower + ramBonus, smashCdMul, vacRange, passive, soak, soakSlot, speed, tractor };
 }
 
 // ------------------------------------------------------------------ attach / break
@@ -129,13 +221,18 @@ export function freeSlotFor(sim: Sim, kind: SlotKind): number {
   return -1;
 }
 
-/** Durability loss from use. Rampage-style immunity etc. would hook in here. */
+/** Durability loss, from use or from hits. Nothing wears during Rampage. */
 export function wear(sim: Sim, slot: number, amount: number): void {
   const g = sim.ship.grafts[slot];
-  if (!g || amount <= 0) return;
+  if (!g || amount <= 0 || sim.rampage > 0) return;
   const before = g.dur / g.max;
-  g.dur -= amount;
-  if (g.dur <= 0) breakGraft(sim, slot);
+  g.dur -= amount * g.wearMul;
+  if (g.dur <= 0 && g.quirk === 'phoenix' && !g.spent) {
+    // Prototype quirk: it refuses to die the first time.
+    g.spent = true;
+    g.dur = g.max * T.graft.phoenixFraction;
+    sim.events.push({ t: 'mend', x: sim.ship.x + SLOTS[slot].ox, y: sim.ship.y + SLOTS[slot].oy });
+  } else if (g.dur <= 0) breakGraft(sim, slot);
   else if (before >= 0.1 && g.dur / g.max < 0.1) sim.events.push({ t: 'warn' });
 }
 
@@ -162,10 +259,32 @@ export function breakGraft(sim: Sim, slot: number): void {
   if (sim.ship.mendFocus === slot) sim.ship.mendFocus = -1;
   g.dur = 0;
   const x = sim.ship.x + SLOTS[slot].ox, y = sim.ship.y + SLOTS[slot].oy;
-  const b = T.graft.breakBlast;
+  const b = g.affixes.find((a) => a.breakBlast)?.breakBlast ?? T.graft.breakBlast;
   sim.addBlast(x, y, b.radius, b.damage, 1, true);
   eject(sim, slot, g);
   sim.events.push({ t: 'graftBreak', x, y });
+}
+
+/** Something tore a graft off whole (a Gantry claw). It keeps its durability and can be bolted back on. */
+export function yankGraft(sim: Sim, slot: number): void {
+  const g = sim.ship.grafts[slot];
+  if (!g || sim.rampage > 0) return;
+  sim.ship.grafts[slot] = null;
+  if (sim.ship.mendFocus === slot) sim.ship.mendFocus = -1;
+  eject(sim, slot, g);
+  sim.ship.iframes = T.ship.iframes;
+  sim.events.push({ t: 'yank', x: sim.ship.x + SLOTS[slot].ox, y: sim.ship.y + SLOTS[slot].oy });
+}
+
+/** Slot of the attached graft nearest a point, or -1 when Bare. */
+export function nearestGraft(sim: Sim, x: number, y: number): number {
+  let best = -1, bestD = 1e9;
+  for (let i = 0; i < SLOTS.length; i++) {
+    if (!sim.ship.grafts[i]) continue;
+    const d = Math.hypot(sim.ship.x + SLOTS[i].ox - x, sim.ship.y + SLOTS[i].oy - y);
+    if (d < bestD) (best = i), (bestD = d);
+  }
+  return best;
 }
 
 function eject(sim: Sim, slot: number, g: Graft): void {
@@ -184,7 +303,7 @@ function eject(sim: Sim, slot: number, g: Graft): void {
  * Something harmful at (x, y) with radius r. If it overlaps a graft, that graft takes Stress.
  * If it only reaches the Core, that is a Core strike. Returns true if the hazard connected.
  */
-export function hazardHit(sim: Sim, x: number, y: number, r: number, mul = 1): boolean {
+export function hazardHit(sim: Sim, x: number, y: number, r: number, mul = 1, bullet = false): boolean {
   const s = sim.ship;
   if (s.iframes > 0) return false;
   let best = -1, bestD = 1e9;
@@ -193,13 +312,34 @@ export function hazardHit(sim: Sim, x: number, y: number, r: number, mul = 1): b
     const dx = Math.abs(x - (s.x + SLOTS[i].ox)), dy = Math.abs(y - (s.y + SLOTS[i].oy));
     if (dx < GRAFT_HALF + r && dy < GRAFT_HALF + r && dx + dy < bestD) (best = i), (bestD = dx + dy);
   }
+  const core = Math.abs(x - s.x) < CORE_HALF + r && Math.abs(y - s.y) < CORE_HALF + r;
+  if (best < 0 && !core) return false;
+  // Saw Wings bat small bullets aside.
+  const saw = best >= 0 ? s.grafts[best]!.def.passive?.saw : undefined;
+  if (bullet && saw) {
+    wear(sim, best, saw.deflectWear);
+    sim.events.push({ t: 'deflect', x, y });
+    return true;
+  }
+  if (shroudBlock(sim)) return true;
   if (best >= 0) {
     stress(sim, best, sim.stressAmount() * mul);
     s.iframes = T.ship.iframes;
-    return true;
-  }
-  if (Math.abs(x - s.x) < CORE_HALF + r && Math.abs(y - s.y) < CORE_HALF + r) {
-    coreStrike(sim, mul);
+  } else coreStrike(sim, mul);
+  return true;
+}
+
+/** Ion Shroud: if a bubble is up, it eats this hit and goes down to recharge. */
+export function shroudBlock(sim: Sim): boolean {
+  const s = sim.ship;
+  for (let i = 0; i < SLOTS.length; i++) {
+    const g = s.grafts[i];
+    const sh = g?.def.passive?.shroud;
+    if (!g || !sh || g.charge > 0) continue;
+    g.charge = sh.recharge;
+    s.iframes = 12;
+    sim.events.push({ t: 'shroud', x: s.x, y: s.y });
+    wear(sim, i, g.def.wear.amount ?? 5);
     return true;
   }
   return false;
@@ -215,6 +355,7 @@ export function coreStrike(sim: Sim, mul = 1): void {
     const d = Math.hypot(SLOTS[i].ox, SLOTS[i].oy);
     if (d < bestD) (best = i), (bestD = d);
   }
+  if (shroudBlock(sim)) return;
   if (best < 0) {
     sim.rattle();
     return;
@@ -229,6 +370,11 @@ export function coreStrike(sim: Sim, mul = 1): void {
 export function addScrap(sim: Sim, val: number): void {
   sim.scrap = Math.min(T.cargo.maxScrap, sim.scrap + val);
   sim.mendBank += val;
+  // Hungry grafts skim a little of everything that comes aboard.
+  for (const g of sim.ship.grafts) {
+    if (!g) continue;
+    for (const a of g.affixes) if (a.hungry) g.dur = Math.min(g.max, g.dur + val * a.hungry);
+  }
   while (sim.mendBank >= T.graft.mendScrap) {
     const slot = mendTarget(sim);
     if (slot < 0) {
@@ -256,29 +402,91 @@ export function mendTarget(sim: Sim): number {
   return best;
 }
 
-// ------------------------------------------------------------------ weapons + passive wear
+// ------------------------------------------------------------------ weapons + passives
+
+/** Burn wear: one point per `per` frames of activity. */
+function burn(sim: Sim, slot: number, g: Graft, frames: number): void {
+  if (g.def.wear.model !== 'burn') return;
+  g.burnT += frames;
+  const per = g.def.wear.per!;
+  while (g.burnT >= per && sim.ship.grafts[slot] === g) {
+    g.burnT -= per;
+    wear(sim, slot, 1);
+  }
+}
 
 export function stepGrafts(sim: Sim, firing: boolean): void {
   const s = sim.ship;
+  const dmgMul = sim.rampage > 0 ? T.rampage.damageMul : 1;
   for (let i = 0; i < SLOTS.length; i++) {
     const g = s.grafts[i];
     if (!g) continue;
     const w = g.def.wear;
     if (w.model === 'tick' && sim.frame % w.per! === 0) wear(sim, i, 1);
-    const wp = g.def.weapon;
-    if (!wp || !s.grafts[i]) continue;
-    if (g.cd > 0) g.cd--;
-    if (!firing || g.cd > 0 || s.dashT > 0) continue;
-    g.cd = Math.round(wp.interval * RARITIES[g.rarity].intervalMul);
-    const ox = s.x + SLOTS[i].ox, oy = s.y + SLOTS[i].oy - 4;
-    for (let k = 0; k < wp.count; k++) {
-      const a = (wp.count > 1 ? (k / (wp.count - 1) - 0.5) * 2 * wp.spread : 0) + (sim.rng.float() - 0.5) * wp.spread * (wp.count > 1 ? 0.3 : 2);
-      const sp = wp.speed * (wp.count > 1 ? 0.85 + sim.rng.float() * 0.3 : 1);
-      sim.addBullet(ox, oy, Math.sin(a) * sp, -Math.cos(a) * sp, wp.damage, wp.life, wp.kind === 'lob' ? 1 : 0, wp.blast?.radius ?? 0, wp.blast?.damage ?? 0);
+    const gx = s.x + SLOTS[i].ox, gy = s.y + SLOTS[i].oy;
+
+    const ps = g.def.passive;
+    if (ps?.saw && sim.frame % ps.saw.every === 0) {
+      // Spinning blades: shred whatever the wing is touching.
+      const hits = sim.sawAt(gx + Math.sign(SLOTS[i].ox) * 3, gy, ps.saw.half, sim.rng.roundP(ps.saw.damage * g.dmgMul * dmgMul));
+      if (hits > 0) burn(sim, i, g, ps.saw.every);
     }
-    sim.events.push({ t: 'shoot', heavy: wp.kind === 'lob' || wp.count > 1 });
+    if (ps?.shroud && g.charge > 0 && --g.charge === 0) sim.events.push({ t: 'shroudUp' });
+    if (ps?.exhaust && s.moving) {
+      if (sim.frame % ps.exhaust.every === 0) sim.sawAt(s.x, s.y + 22, 6, ps.exhaust.damage);
+      burn(sim, i, g, 1);
+    }
+    if (ps?.tractor) {
+      // Drag enemies in front of the nose and grind them there.
+      const px = s.x, py = s.y - 24;
+      for (const e of sim.enemies) {
+        if (e.hp <= 0 || e.def.behavior === 'bomb' || e.def.behavior === 'claw') continue;
+        const dx = px - e.x, dy = py - e.y, d = Math.hypot(dx, dy);
+        if (d > ps.tractor.range) continue;
+        if (d > 2) (e.x += (dx / d) * 0.7), (e.y += (dy / d) * 0.7), (e.x0 += (dx / d) * 0.7);
+        if (d < 18 && sim.frame % ps.tractor.crushEvery === 0) sim.hurtEnemy(e, 1);
+      }
+    }
+
+    const wp = g.def.weapon;
+    if (!wp || s.grafts[i] !== g) continue;
+    if (g.cd > 0) g.cd--;
+    if (!firing || s.dashT > 0) continue;
+    if (wp.emitters) burn(sim, i, g, 1);
+    if (g.cd > 0 || s.grafts[i] !== g) continue;
+    const dmg = sim.rng.roundP(wp.damage * g.dmgMul * dmgMul);
+    let fired = true;
+    if (wp.kind === 'rail') {
+      sim.railShot(gx, gy - 4, dmg);
+    } else if (wp.kind === 'arc') {
+      fired = sim.arcShot(gx, gy - 4, dmg, wp.range!, wp.jumps!);
+    } else {
+      if (wp.scrapCost) {
+        if (sim.scrap < wp.scrapCost) continue;
+        sim.scrap -= wp.scrapCost;
+      }
+      const muzzles = wp.emitters ? wp.emitters.map((m) => [s.x + m[0], s.y + m[1]]) : [[gx, gy - 4]];
+      const count = wp.count * (g.quirk === 'twin' ? 2 : 1);
+      const spread = wp.count === 1 && count > 1 ? 0.12 : wp.spread;
+      for (const [mx, my] of muzzles) {
+        for (let k = 0; k < count; k++) {
+          const a = (count > 1 ? (k / (count - 1) - 0.5) * 2 * spread : 0) + (sim.rng.float() - 0.5) * wp.spread * (count > 1 ? 0.3 : 2);
+          const sp = wp.speed * (wp.count > 1 ? 0.85 + sim.rng.float() * 0.3 : 1);
+          const lob = wp.kind === 'lob';
+          sim.addBullet(mx, my, Math.sin(a) * sp, -Math.cos(a) * sp, dmg, wp.life, lob ? (wp.burn ? 2 : 1) : wp.heavy ? 3 : 0,
+            wp.blast?.radius ?? 0, sim.rng.roundP((wp.blast?.damage ?? 0) * g.dmgMul * dmgMul));
+        }
+      }
+      sim.events.push({ t: 'shoot', heavy: wp.kind === 'lob' || wp.count > 1 || !!wp.heavy });
+    }
+    if (!fired) {
+      g.cd = 8;
+      continue;
+    }
+    g.cd = Math.max(2, Math.round(wp.interval * g.intervalMul));
     g.uses++;
     if (w.model === 'fire' && g.uses % w.per! === 0) wear(sim, i, 1);
+    else if (w.model === 'pulse') wear(sim, i, w.amount ?? 1);
   }
 }
 
@@ -287,6 +495,43 @@ export function onSmash(sim: Sim): void {
   sim.ship.grafts.forEach((g, i) => {
     if (g && g.def.wear.model === 'pulse' && g.def.mods?.ramPower) wear(sim, i, g.def.wear.amount ?? 1);
   });
+}
+
+/** An enemy died: Leech prototypes feed on it. */
+export function onKill(sim: Sim): void {
+  for (const g of sim.ship.grafts) if (g && g.quirk === 'leech') g.dur = Math.min(g.max, g.dur + 2);
+}
+
+/** Burning ground left by a Slag Cannon shot. */
+export function burnDef(kind: number): WeaponDef['burn'] {
+  return kind === 2 ? GRAFT_DEFS.find((d) => d.weapon?.burn)?.weapon?.burn : undefined;
+}
+
+// ------------------------------------------------------------------ relics
+
+/**
+ * Spend Relics. While a boss cache is floating: 1 Relic rerolls it (once).
+ * Otherwise: 3 Relics fully restore the Mend-focus graft.
+ */
+export function useRelic(sim: Sim): boolean {
+  const b = sim.boss;
+  if (b && b.cacheGroup && !b.rerolled && sim.pickups.some((p) => p.group === b.cacheGroup)) {
+    if (sim.relics < T.relic.rerollCost || sim.swap) return false;
+    sim.relics -= T.relic.rerollCost;
+    b.rerolled = true;
+    const old = sim.pickups.filter((p) => p.group === b.cacheGroup);
+    sim.pickups = sim.pickups.filter((p) => p.group !== b.cacheGroup);
+    rollCache(sim, b.def, b.firstKill).forEach((g, k) => dropPickup(sim, old[k]?.x ?? 135, old[k]?.y ?? 200, g, T.graft.cacheFrames, b.cacheGroup));
+    sim.events.push({ t: 'relicUse', x: sim.ship.x, y: sim.ship.y, reroll: true });
+    return true;
+  }
+  const slot = mendTarget(sim);
+  if (slot < 0 || sim.relics < T.relic.restoreCost) return false;
+  sim.relics -= T.relic.restoreCost;
+  const g = sim.ship.grafts[slot]!;
+  g.dur = g.max;
+  sim.events.push({ t: 'relicUse', x: sim.ship.x + SLOTS[slot].ox, y: sim.ship.y + SLOTS[slot].oy, reroll: false });
+  return true;
 }
 
 // ------------------------------------------------------------------ husks
@@ -311,7 +556,7 @@ export function stepHusks(sim: Sim, dy: number): void {
     if (!gone && d < 11) {
       if (s.vacuuming) {
         // Cash it in.
-        const n = RARITIES[h.graft.rarity].huskScrap;
+        const n = Math.round(h.graft.affixes.reduce((v, a) => v * (a.huskScrapMul ?? 1), RARITIES[h.graft.rarity].huskScrap));
         addScrap(sim, n);
         sim.tonnage += n * sim.havoc;
         sim.events.push({ t: 'pickup', kind: Debris.Scrap });
@@ -319,7 +564,7 @@ export function stepHusks(sim: Sim, dy: number): void {
         gone = true;
       } else if (!s.grafts[h.slot]) {
         // Jury-rig it back on.
-        h.graft.dur = Math.round(h.graft.max * T.graft.reattachFraction);
+        h.graft.dur = Math.max(h.graft.dur, Math.round(h.graft.max * T.graft.reattachFraction));
         attach(sim, h.slot, h.graft);
         gone = true;
       }
@@ -405,13 +650,22 @@ export function rollCache(sim: Sim, boss: BossDef, firstKill: boolean): Graft[] 
   const common = GRAFT_DEFS.filter((d) => !d.signatureOf);
   const sig = GRAFT_DEFS.find((d) => d.signatureOf === boss.id);
   const withSig = !!sig && (firstKill || sim.rng.chance(0.25));
-  const out = pickDefs(sim, common, withSig ? 2 : 3).map((d) => makeGraft(d.id, sim.rng.chance(0.4) ? TUNED : STANDARD));
-  if (withSig) out.splice(sim.rng.int(out.length + 1), 0, makeGraft(sig!.id, ABOMINATION));
+  const out = pickDefs(sim, common, withSig ? 2 : 3).map((d) => {
+    const roll = sim.rng.float();
+    return rollGraft(sim, d, roll < T.graft.prototypeChance ? PROTOTYPE : roll < 0.55 ? TUNED : STANDARD);
+  });
+  if (withSig) out.splice(sim.rng.int(out.length + 1), 0, rollGraft(sim, sig!, ABOMINATION));
   return out;
 }
 
-/** Salvage crate in a structure: a Junk or Standard graft, so a stripped ship can rebuild. */
+/** Salvage crate (in a Wreck, or tucked into a structure): a Junk or Standard graft, so a stripped ship can rebuild. */
 export function rollCrate(sim: Sim): Graft {
   const def = pickDefs(sim, GRAFT_DEFS.filter((d) => !d.signatureOf), 1)[0];
-  return makeGraft(def.id, sim.rng.chance(0.5) ? JUNK : STANDARD);
+  return rollGraft(sim, def, sim.rng.chance(0.5) ? JUNK : STANDARD);
+}
+
+/** Demolition Site reward: Standard or Tuned. */
+export function rollSite(sim: Sim): Graft {
+  const def = pickDefs(sim, GRAFT_DEFS.filter((d) => !d.signatureOf), 1)[0];
+  return rollGraft(sim, def, sim.rng.chance(0.5) ? TUNED : STANDARD);
 }
