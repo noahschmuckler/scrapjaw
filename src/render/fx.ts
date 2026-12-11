@@ -1,0 +1,172 @@
+import { PALETTE, TILES } from '../data/sprites';
+import { MATERIALS } from '../sim/materials';
+import { Debris, Dmg, SimEvent } from '../sim/sim';
+
+const MAX_P = 2500;
+
+/** Dominant colours per material, for break particles. */
+const MAT_COLORS: string[][] = MATERIALS.map((m) => {
+  const rows = TILES[m.id];
+  if (!rows) return ['#fff'];
+  const count = new Map<string, number>();
+  for (const ch of rows.join('')) if (ch !== '1') count.set(ch, (count.get(ch) ?? 0) + 1);
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([ch]) => PALETTE[parseInt(ch, 32)]);
+});
+
+export interface Ring {
+  x: number;
+  y: number;
+  r: number;
+  max: number;
+  color: string;
+}
+
+/**
+ * Presentation-only effects: particles, screenshake, hit-stop, flashes.
+ * Uses Math.random freely because nothing here feeds back into the sim.
+ */
+export class Fx {
+  readonly px = new Float32Array(MAX_P);
+  readonly py = new Float32Array(MAX_P);
+  readonly pvx = new Float32Array(MAX_P);
+  readonly pvy = new Float32Array(MAX_P);
+  readonly plife = new Float32Array(MAX_P);
+  readonly psize = new Uint8Array(MAX_P);
+  readonly pcolor: string[] = new Array(MAX_P).fill('#fff');
+  count = 0;
+  rings: Ring[] = [];
+  shake = 0;
+  hitstop = 0;
+  flash = 0;
+  flashColor = '#ffffff';
+  /** Recent ship positions while dashing, for afterimages. */
+  trail: { x: number; y: number; life: number }[] = [];
+  /** Breaks seen in the current sim step. */
+  private breaks = 0;
+
+  spawn(x: number, y: number, vx: number, vy: number, life: number, color: string, size = 1): void {
+    if (this.count >= MAX_P) return;
+    const i = this.count++;
+    this.px[i] = x;
+    this.py[i] = y;
+    this.pvx[i] = vx;
+    this.pvy[i] = vy;
+    this.plife[i] = life;
+    this.psize[i] = size;
+    this.pcolor[i] = color;
+  }
+
+  private burst(x: number, y: number, n: number, speed: number, life: number, colors: string[], size = 1): void {
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = speed * (0.3 + Math.random() * 0.7);
+      this.spawn(x, y, Math.cos(a) * s, Math.sin(a) * s, life * (0.5 + Math.random() * 0.5),
+        colors[(Math.random() * colors.length) | 0], size);
+    }
+  }
+
+  addShake(a: number): void {
+    this.shake = Math.min(10, this.shake + a);
+  }
+
+  /** Feed one sim step's events. */
+  handle(events: SimEvent[], shipX: number, shipY: number, dashing: boolean): void {
+    this.breaks = 0;
+    for (const e of events) {
+      switch (e.t) {
+        case 'break': {
+          this.breaks++;
+          const colors = MAT_COLORS[e.mat];
+          const glass = MATERIALS[e.mat].id === 'glass';
+          this.burst(e.x, e.y, glass ? 5 : 4, glass ? 2.2 : 1.6, glass ? 26 : 20, glass ? [...colors, '#ffffff', '#5ef2ff'] : colors, glass ? 1 : 2);
+          if (e.dmg === Dmg.Bullet) this.spawn(e.x, e.y, 0, 0, 3, '#ffffff', 6);
+          this.addShake(e.dmg === Dmg.Bullet ? 0.35 : 0.2);
+          break;
+        }
+        case 'crack':
+          this.burst(e.x, e.y, 1, 1.2, 10, MAT_COLORS[e.mat]);
+          break;
+        case 'clang':
+          this.burst(e.x, e.y + 3, 2, 1.5, 8, ['#ffffff', '#c6cbd9']);
+          break;
+        case 'blast': {
+          const big = e.radius >= 5;
+          this.rings.push({ x: e.x, y: e.y, r: 2, max: e.radius * 8, color: big ? '#5ef2ff' : '#ffb347' });
+          this.burst(e.x, e.y, big ? 40 : 16, big ? 4.5 : 3, big ? 40 : 26, big ? ['#ffffff', '#5ef2ff', '#9a6cf0'] : ['#ffffff', '#f1e08a', '#ffb347', '#e2622e'], 2);
+          this.addShake(big ? 7 : 2.5);
+          this.hitstop = Math.max(this.hitstop, big ? 4 : 2);
+          this.flash = Math.max(this.flash, big ? 0.45 : 0.1);
+          this.flashColor = big ? '#c8f8ff' : '#ffe9c0';
+          break;
+        }
+        case 'slabSpawn':
+          this.addShake(Math.min(2.5, 0.6 + e.mass / 60));
+          break;
+        case 'slabImpact': {
+          const force = Math.min(1, e.mass / 150) * Math.min(1.5, e.speed / 2.5);
+          if (e.speed < 1) break;
+          this.addShake(1 + force * 7);
+          if (force > 0.25) this.hitstop = Math.max(this.hitstop, force > 0.7 ? 4 : 3);
+          const n = Math.min(40, 6 + (e.mass >> 2));
+          for (let k = 0; k < n; k++) {
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            this.spawn(e.x + (Math.random() - 0.5) * 60, e.y, dir * (0.5 + Math.random() * 2.5), -Math.random() * 1.2,
+              18 + Math.random() * 22, Math.random() < 0.5 ? '#6b7694' : '#949db5', 2);
+          }
+          break;
+        }
+        case 'ram':
+          this.addShake(e.blocked ? 3 : 2 + Math.min(3, e.broke * 0.5));
+          this.hitstop = Math.max(this.hitstop, e.blocked ? 3 : 2);
+          this.burst(e.x, e.y, 6, 2.5, 12, ['#ffffff', '#f1e08a']);
+          break;
+        case 'pickup':
+          if (e.kind !== Debris.Spark) this.spawn(shipX, shipY - 4, (Math.random() - 0.5) * 0.6, -0.8, 8, e.kind === Debris.Cell ? '#5ef2ff' : '#f1e08a');
+          break;
+        case 'rattle':
+          this.addShake(8);
+          this.hitstop = Math.max(this.hitstop, 5);
+          this.flash = 0.8;
+          this.flashColor = '#ff2e6c';
+          this.burst(e.x, e.y, 30, 4, 30, ['#ffffff', '#ff7aa8', '#f1e08a'], 2);
+          break;
+        case 'tower':
+          this.flash = Math.max(this.flash, 0.35);
+          this.flashColor = '#ffffff';
+          break;
+      }
+    }
+    // Big moments get a beat of hit-stop, scaled to how much just broke.
+    if (this.breaks >= 40) this.hitstop = Math.max(this.hitstop, 4);
+    else if (this.breaks >= 14) this.hitstop = Math.max(this.hitstop, 2);
+    if (dashing) this.trail.push({ x: shipX, y: shipY, life: 8 });
+  }
+
+  /** Advance one render tick (runs even during hit-stop, so the freeze still shimmers). */
+  update(): void {
+    for (let i = this.count - 1; i >= 0; i--) {
+      this.px[i] += this.pvx[i];
+      this.py[i] += this.pvy[i];
+      this.pvx[i] *= 0.93;
+      this.pvy[i] = this.pvy[i] * 0.93 + 0.03;
+      if (--this.plife[i] <= 0) {
+        const last = --this.count;
+        this.px[i] = this.px[last];
+        this.py[i] = this.py[last];
+        this.pvx[i] = this.pvx[last];
+        this.pvy[i] = this.pvy[last];
+        this.plife[i] = this.plife[last];
+        this.psize[i] = this.psize[last];
+        this.pcolor[i] = this.pcolor[last];
+      }
+    }
+    for (const r of this.rings) r.r += Math.max(1.5, (r.max - r.r) * 0.3);
+    this.rings = this.rings.filter((r) => r.r < r.max);
+    for (const t of this.trail) t.life--;
+    this.trail = this.trail.filter((t) => t.life > 0);
+    this.shake *= 0.86;
+    if (this.shake < 0.3) this.shake = 0;
+    this.flash *= 0.72;
+    if (this.flash < 0.02) this.flash = 0;
+  }
+}
