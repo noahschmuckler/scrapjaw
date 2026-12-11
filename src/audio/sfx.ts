@@ -95,6 +95,14 @@ export class Sfx {
         this.tone('sine', this.vary(4700, 0.3), 3900, 0.06, 0.08, 0.02);
         this.hiss('highpass', 6000, 4000, 0.05, 0.12);
         break;
+      case 'flesh':
+        this.tone('sine', this.vary(240, 0.3), 90, 0.09, 0.16);
+        this.hiss('lowpass', 700, 200, 0.08, 0.2);
+        break;
+      case 'mirror':
+        this.tone('sine', this.vary(3600, 0.2), 2000, 0.14, 0.14);
+        this.hiss('highpass', 5000, 3000, 0.08, 0.14);
+        break;
       case 'plating':
         this.tone('square', this.vary(190), 80, 0.07, 0.14);
         this.hiss('bandpass', this.vary(900), 400, 0.07, 0.25, 2);
@@ -259,6 +267,22 @@ export class Sfx {
           break;
         case 'wave':
           this.tone('sawtooth', 110, 220, 0.5, 0.16);
+          break;
+        case 'regrow':
+          if (this.gate('regrow', 0.12)) this.tone('sine', this.vary(180, 0.2), 260, 0.08, 0.04);
+          break;
+        case 'mirror':
+          if (this.gate('mirror', 0.08)) (this.tone('sine', this.vary(2600), 3400, 0.08, 0.09), this.tone('sine', 3900, 3900, 0.05, 0.05, 0.02));
+          break;
+        case 'latch':
+          [880, 660, 880, 660].forEach((f, i) => this.tone('square', f, f, 0.07, 0.12, i * 0.08));
+          break;
+        case 'pulse':
+          this.tone('sine', 220, 30, 0.7, 0.8);
+          this.hiss('lowpass', 5000, 120, 0.6, 0.8);
+          break;
+        case 'mutator':
+          [147, 139, 131, 98].forEach((f, i) => this.tone('sawtooth', f, f, 0.35, 0.14, i * 0.16));
           break;
         case 'smash':
           this.hiss('bandpass', 400, 2600, 0.12, 0.35, 1.5);

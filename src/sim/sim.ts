@@ -1,18 +1,48 @@
+import coreData from '../data/cores.json';
 import tuning from '../data/tuning.json';
 import { Collapse } from './collapse';
 import { Director } from './director';
-import { damageEnemy, Enemy, hurtEnemiesIn, spawnEnemy, stepBoss, stepEnemies, stepEnemyBullets, stepOccupants } from './enemies';
+import { damageEnemy, Enemy, hurtEnemiesIn, shutterOpen, spawnEnemy, stepBoss, stepEnemies, stepEnemyBullets, stepOccupants } from './enemies';
 import type { BossDef } from './gen';
 import {
   addScrap, burnDef, coreStrike, dropPickup, Graft, graftCount, Husk, makeGraft, nearestGraft, onSmash, Pickup, resolveSwap, rollCrate,
   shipMods, STANDARD, stepGrafts, stepHusks, stepPickups, stress, useRelic,
 } from './grafts';
-import { BOSSCORE, CACHE, MATERIALS } from './materials';
+import { BOSSCORE, CACHE, MATERIALS, PLATING, SHUTTER } from './materials';
 import { Rng } from './rng';
 import { liftSlab, Slab, splitSlab } from './slab';
 import { CELL, cellX, colOf, COLS, ROWS, VIEW_H, VIEW_W, World, WORLD_X0 } from './world';
 
 export const T = tuning;
+
+export interface CoreDef {
+  id: string;
+  name: string;
+  text: string;
+  unlock: string;
+  need?: Record<string, number>;
+  vacuumMul: number;
+  ramBonus: number;
+  smashCdMul: number;
+  fireMul: number;
+  speedMul: number;
+  wearMul: number;
+  bodyHalf: number;
+}
+export const CORES = coreData.cores as unknown as CoreDef[];
+export interface PaintDef {
+  id: string;
+  name: string;
+  unlock: string;
+  need: Record<string, number>;
+  map: Record<string, string>;
+}
+export const PAINTS = coreData.paints as unknown as PaintDef[];
+export interface SimOpts {
+  core?: string;
+  /** Signature grafts this player has bolted on before: they have joined the general drop pool. */
+  seen?: string[];
+}
 
 export interface Input {
   /** Move vector, each axis in [-1, 1]. */
@@ -90,7 +120,12 @@ export type SimEvent =
   | { t: 'rampage'; on: boolean }
   | { t: 'shock'; x: number; y: number }
   | { t: 'site'; won: boolean }
-  | { t: 'wave' };
+  | { t: 'wave' }
+  | { t: 'regrow'; x: number; y: number }
+  | { t: 'mirror'; x: number; y: number }
+  | { t: 'latch'; x: number; y: number }
+  | { t: 'pulse'; x: number; y: number; radius: number }
+  | { t: 'mutator'; id: string };
 
 export interface BossState {
   def: BossDef;
@@ -185,7 +220,7 @@ export class Sim {
   readonly bvy = new Float32Array(MAX_BULLETS);
   readonly bdmg = new Uint8Array(MAX_BULLETS);
   readonly blife = new Int16Array(MAX_BULLETS);
-  /** 0 = bullet, 1 = lobbed bomb, 2 = lobbed slag (leaves burning ground), 3 = heavy slug. */
+  /** 0 = bullet, 1 = lobbed bomb, 2 = lobbed slag (leaves burning ground), 3 = heavy slug, 4 = homing brood drone. */
   readonly bkind = new Uint8Array(MAX_BULLETS);
   readonly bblastR = new Uint8Array(MAX_BULLETS);
   readonly bblastD = new Uint8Array(MAX_BULLETS);
@@ -240,12 +275,33 @@ export class Sim {
   havocChain = 0;
   havocTimer = 0;
   rattles = 0;
+  readonly core: CoreDef;
+  readonly bodyHalf: number;
+  /** Signature graft ids in the general drop pool (grows when a new one is attached). */
+  seen: string[];
+  /** Active run mutators: one more joins each time the six biomes loop. */
+  mutators: string[] = [];
+  private mirrorAt = 0;
+  /** Destroyed cells waiting to grow back (grid col/row, kept in step with the scroll). */
+  regrow: { c: number; r: number; m: number; t: number }[] = [];
 
-  constructor(readonly seed: number) {
+  constructor(readonly seed: number, opts: SimOpts = {}) {
     this.rng = new Rng(seed);
+    this.core = CORES.find((c) => c.id === opts.core) ?? CORES[0];
+    this.bodyHalf = this.core.bodyHalf;
+    this.seen = (opts.seen ?? []).slice();
     // OPEN: the run starts with one Standard Vulcan Pod so the wear/Mend loop is live from the first second.
     this.ship.grafts[2] = makeGraft('vulcan', STANDARD);
 
+  }
+
+  /** How many times the six biomes have been cleared. */
+  get loop(): number {
+    return Math.floor((this.sector - 1) / 6);
+  }
+
+  has(mutator: string): boolean {
+    return this.mutators.includes(mutator);
   }
 
   get havoc(): number {
@@ -294,6 +350,7 @@ export class Sim {
     stepEnemyBullets(this);
     this.stepBlasts();
     this.stepCracks();
+    this.stepRegrow();
     const fallen = this.collapse.step(this.world, T.budgets.collapseNodesPerStep);
     if (fallen) this.dropComponents(fallen);
     this.stepSlabs();
@@ -322,6 +379,7 @@ export class Sim {
   /** The grid just shifted down a row: keep grid-space things in step. */
   onShift(): void {
     for (const s of this.slabs) s.y += CELL;
+    for (const g of this.regrow) g.r++;
     this.collapse.restart();
   }
 
@@ -354,7 +412,7 @@ export class Sim {
       else (s.dashX = 0), (s.dashY = -1);
       s.dashT = T.smash.dashFrames;
       // Rampage: no Smash cooldown beyond the dash itself.
-      s.smashCd = s.smashMax = this.rampage > 0 ? T.smash.dashFrames + 2 : Math.round(T.smash.cooldown * mods.smashCdMul);
+      s.smashCd = s.smashMax = this.rampage > 0 ? T.smash.dashFrames + 2 : Math.round(T.smash.cooldown * mods.smashCdMul * this.core.smashCdMul);
       onSmash(this);
       this.events.push({ t: 'smash', x: s.x, y: s.y });
     }
@@ -392,7 +450,7 @@ export class Sim {
 
     // The Core's own weak, wear-free gun.
     if (input.fire && s.fireCd === 0 && s.dashT === 0) {
-      s.fireCd = T.ship.fireInterval;
+      s.fireCd = Math.round(T.ship.fireInterval * this.core.fireMul);
       const dmg = this.rampage > 0 ? this.rng.roundP(T.ship.bulletDamage * T.rampage.damageMul) : T.ship.bulletDamage;
       for (const ox of [-3, 3]) this.addBullet(s.x + ox, s.y - 8, 0, -T.ship.bulletSpeed, dmg, 90, 0, 0, 0);
       this.events.push({ t: 'shoot', heavy: false });
@@ -404,7 +462,7 @@ export class Sim {
     const s = this.ship;
     const w = this.world;
     s.iframes = Math.max(s.iframes, 2);
-    const half = T.ship.bodyHalf * T.rampage.scale + 3;
+    const half = this.bodyHalf * T.rampage.scale + 3;
     const c0 = Math.max(0, colOf(s.x - half)), c1 = Math.min(COLS - 1, colOf(s.x + half));
     const r0 = Math.max(0, w.rowOf(s.y - half)), r1 = Math.min(ROWS - 1, w.rowOf(s.y + half));
     for (let r = r0; r <= r1; r++) {
@@ -423,7 +481,7 @@ export class Sim {
    */
   private unstick(): void {
     const s = this.ship;
-    const floor = VIEW_H - T.ship.bodyHalf - 3;
+    const floor = VIEW_H - this.bodyHalf - 3;
     let guard = 12;
     while (this.shipBlocked(s.x, s.y) && s.y < floor && guard-- > 0) s.y = Math.min(floor, s.y + 1);
     if (!this.shipBlocked(s.x, s.y)) {
@@ -433,12 +491,12 @@ export class Sim {
     if (s.pinned++ % T.graft.pinnedFrames === 0) {
       s.iframes = 0;
       coreStrike(this);
-      this.ramRect(s.x, s.y, T.ship.bodyHalf + 2, 99, 0, 0);
+      this.ramRect(s.x, s.y, this.bodyHalf + 2, 99, 0, 0);
     }
   }
 
   shipBlocked(x: number, y: number): boolean {
-    const h = T.ship.bodyHalf;
+    const h = this.bodyHalf;
     const w = this.world;
     const c0 = colOf(x - h), c1 = colOf(x + h - 0.01);
     const r0 = w.rowOf(y - h), r1 = w.rowOf(y + h - 0.01);
@@ -448,7 +506,7 @@ export class Sim {
 
   private moveShip(vx: number, vy: number): void {
     const s = this.ship;
-    const h = T.ship.bodyHalf + 1;
+    const h = this.bodyHalf + 1;
     // Axis-separated, at most 1px per sub-step, so cells are properly solid.
     for (let rem = Math.abs(vx), sg = Math.sign(vx); rem > 0; rem -= 1) {
       const nx = Math.max(h, Math.min(VIEW_W - h, s.x + sg * Math.min(1, rem)));
@@ -542,8 +600,16 @@ export class Sim {
     if (m === 0) return HIT_NONE;
     const x = cellX(i % COLS) + 4;
     const y = w.cellY((i / COLS) | 0) + 4;
-    const shielded = m === BOSSCORE && !!this.boss && this.boss.gens > 0;
-    if ((MATERIALS[m].ramOnly && type !== Dmg.Ram) || shielded) {
+    const shielded = (m === BOSSCORE && !!this.boss && this.boss.gens > 0) || (m === SHUTTER && !shutterOpen(this));
+    const mirrored = !!MATERIALS[m].mirror && type === Dmg.Bullet;
+    if (mirrored && this.frame >= this.mirrorAt && y > 0) {
+      this.mirrorAt = this.frame + 12;
+      // A mirror throws the shot back at whoever fired it.
+      const dx = this.ship.x - x, dy = this.ship.y - y, d = Math.hypot(dx, dy) || 1;
+      this.addEnemyBullet(x, y + 5, (dx / d) * T.enemy.bulletSpeed, (dy / d) * T.enemy.bulletSpeed);
+      this.events.push({ t: 'mirror', x, y });
+    }
+    if ((MATERIALS[m].ramOnly && type !== Dmg.Ram) || shielded || mirrored) {
       if (type === Dmg.Bullet) this.events.push({ t: 'clang', x, y });
       return HIT_IMMUNE;
     }
@@ -551,6 +617,9 @@ export class Sim {
     if (dmg >= w.hp[i]) {
       w.remove(i);
       this.collapse.request();
+      if ((MATERIALS[m].regrow || (m === PLATING && this.has('regrowth'))) && this.regrow.length < 500) {
+        this.regrow.push({ c: i % COLS, r: (i / COLS) | 0, m, t: T.enemy.regrowFrames });
+      }
       this.destroyed(m, x, y, vx, vy, type);
       return HIT_DESTROYED;
     }
@@ -604,7 +673,7 @@ export class Sim {
     const M = MATERIALS[m];
     this.tonnage += M.tonnage * this.havoc;
     this.bumpHavoc();
-    for (let k = 0; k < M.scrap; k++) this.scatter(Debris.Scrap, x, y, vx, vy, 1);
+    for (let k = Number.isInteger(M.scrap) ? M.scrap : this.rng.roundP(M.scrap); k > 0; k--) this.scatter(Debris.Scrap, x, y, vx, vy, 1);
     // A fractional payout is a chance of one more.
     for (let k = this.rng.roundP(M.cells); k > 0; k--) this.scatter(Debris.Cell, x, y, vx, vy, 4);
     for (let k = 0; k < M.sparks; k++) this.scatter(Debris.Spark, x, y, vx, vy, 1);
@@ -688,6 +757,7 @@ export class Sim {
   private stepBullets(): void {
     for (let i = this.bulletCount - 1; i >= 0; i--) {
       const lob = this.bkind[i] === 1 || this.bkind[i] === 2;
+      if (this.bkind[i] === 4) this.steerBrood(i);
       const vx = this.bvx[i], vy = this.bvy[i];
       const x0 = this.bx[i], y0 = this.by[i];
       const dmg = this.bdmg[i];
@@ -730,10 +800,49 @@ export class Sim {
     }
   }
 
+  /** Brood drones curve toward the nearest enemy (or just keep flying). */
+  private steerBrood(i: number): void {
+    let best: Enemy | null = null, bestD = 150;
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - this.bx[i], e.y - this.by[i]);
+      if (e.hp > 0 && e.y > 0 && d < bestD) (best = e), (bestD = d);
+    }
+    if (!best) return;
+    const sp = Math.hypot(this.bvx[i], this.bvy[i]) || 1;
+    const tx = ((best.x - this.bx[i]) / (bestD || 1)) * sp, ty = ((best.y - this.by[i]) / (bestD || 1)) * sp;
+    const nx = this.bvx[i] + (tx - this.bvx[i]) * 0.12, ny = this.bvy[i] + (ty - this.bvy[i]) * 0.12;
+    const n = Math.hypot(nx, ny) || 1;
+    this.bvx[i] = (nx / n) * sp;
+    this.bvy[i] = (ny / n) * sp;
+  }
+
   // ---------------------------------------------------------------- blasts
 
   addBlast(x: number, y: number, radius: number, damage: number, timer: number, friendly = false, hostile = false, burn = false): void {
     this.blasts.push({ x, y, radius, damage, timer, friendly, hostile, burn });
+  }
+
+  /** Hive flesh (and, under the Regrowth mutator, plating) closes over its wounds while a neighbour still lives. */
+  private stepRegrow(): void {
+    if (this.regrow.length === 0 || this.frame % 4 !== 0) return;
+    const w = this.world;
+    const s = this.ship;
+    this.regrow = this.regrow.filter((g) => {
+      if (g.r >= ROWS - 1) return false;
+      if ((g.t -= 4) > 0) return true;
+      const i = g.r * COLS + g.c;
+      if (w.mat[i]) return false;
+      const near = (c: number, r: number) => w.solidAt(c, r) && w.mat[r * COLS + c] === g.m;
+      if (!near(g.c - 1, g.r) && !near(g.c + 1, g.r) && !near(g.c, g.r - 1) && !near(g.c, g.r + 1)) return false;
+      const x = cellX(g.c) + 4, y = w.cellY(g.r) + 4;
+      if (Math.abs(x - s.x) < this.bodyHalf + 6 && Math.abs(y - s.y) < this.bodyHalf + 6) {
+        g.t = 40; // not on top of the ship
+        return true;
+      }
+      w.stamp(i, g.m, MATERIALS[g.m].hp);
+      if (y > 0) this.events.push({ t: 'regrow', x, y });
+      return false;
+    });
   }
 
   private stepCracks(): void {
@@ -925,7 +1034,7 @@ export class Sim {
       if (s.hang > 0) {
         s.hang--;
       } else {
-        s.vy = Math.min(s.vy + T.slab.gravity, T.slab.maxSpeed);
+        s.vy = Math.min(s.vy + T.slab.gravity * (this.has('heavygravity') ? T.slab.heavyGravityMul : 1), T.slab.maxSpeed);
         const ny = s.y + s.vy;
         if (this.slabBlocked(s, ny)) {
           s.y = Math.floor(ny / CELL) * CELL;
@@ -1002,7 +1111,7 @@ export class Sim {
   /** Slab cells that touch the Core shatter around it; a falling Slab also lands a heavy Core strike. */
   private crushShip(s: Slab): void {
     const sh = this.ship;
-    const h = T.ship.bodyHalf;
+    const h = this.bodyHalf;
     const gy = this.world.toGrid(sh.y);
     const lc0 = Math.max(0, colOf(sh.x - h) - s.col), lc1 = Math.min(s.w - 1, colOf(sh.x + h) - s.col);
     if (lc0 > lc1) return;
@@ -1114,6 +1223,7 @@ export class Sim {
     mix(this.meter);
     mix(this.relics);
     mix(this.rampage);
+    mix(this.regrow.length);
     mix(this.rng.state);
     return h >>> 0;
   }

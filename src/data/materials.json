@@ -1,19 +1,208 @@
 [
- {"id": "empty", "hp": 0, "scrap": 0, "cells": 0, "sparks": 0, "tonnage": 0},
- {"id": "glass", "hp": 1, "scrap": 0, "cells": 0, "sparks": 2, "tonnage": 1},
- {"id": "plating", "hp": 3, "scrap": 1, "cells": 0, "sparks": 0, "tonnage": 3},
- {"id": "hullblock", "hp": 5, "scrap": 3, "cells": 0, "sparks": 0, "tonnage": 6},
- {"id": "girder", "hp": 4, "scrap": 1, "cells": 0, "sparks": 0, "tonnage": 4},
- {"id": "fuel", "hp": 2, "scrap": 0, "cells": 0.4, "sparks": 1, "tonnage": 2, "blast": {"radius": 3, "damage": 5, "fuse": 4}},
- {"id": "reactor", "hp": 6, "scrap": 0, "cells": 4, "sparks": 0, "tonnage": 10, "blast": {"radius": 5, "damage": 9, "fuse": 8}},
- {"id": "armor", "hp": 12, "scrap": 2, "cells": 0, "sparks": 0, "tonnage": 12, "ramOnly": true},
- {"id": "turret", "hp": 4, "scrap": 2, "cells": 1, "sparks": 0, "tonnage": 15, "behavior": "turret"},
- {"id": "bay", "hp": 14, "scrap": 3, "cells": 0, "sparks": 0, "tonnage": 30, "behavior": "bay"},
- {"id": "shieldgen", "hp": 40, "scrap": 0, "cells": 2, "sparks": 0, "tonnage": 40, "behavior": "shieldgen"},
- {"id": "bosscore", "hp": 80, "scrap": 0, "cells": 3, "sparks": 0, "tonnage": 200, "behavior": "core", "blast": {"radius": 4, "damage": 8, "fuse": 2}},
- {"id": "cache", "hp": 4, "scrap": 0, "cells": 0, "sparks": 2, "tonnage": 10, "behavior": "cache"},
- {"id": "ice", "hp": 2, "scrap": 0, "cells": 0, "sparks": 2, "tonnage": 2, "brittle": true},
- {"id": "pipe", "hp": 2, "scrap": 0, "cells": 0.12, "sparks": 1, "tonnage": 3, "blast": {"radius": 2, "damage": 4, "fuse": 3}},
- {"id": "vent", "hp": 6, "scrap": 2, "cells": 0, "sparks": 0, "tonnage": 15, "behavior": "vent"},
- {"id": "grab", "hp": 12, "scrap": 3, "cells": 0, "sparks": 0, "tonnage": 30, "behavior": "grab"}
+ {
+  "id": "empty",
+  "hp": 0,
+  "scrap": 0,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 0
+ },
+ {
+  "id": "glass",
+  "hp": 1,
+  "scrap": 0,
+  "cells": 0,
+  "sparks": 2,
+  "tonnage": 1
+ },
+ {
+  "id": "plating",
+  "hp": 3,
+  "scrap": 1,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 3
+ },
+ {
+  "id": "hullblock",
+  "hp": 5,
+  "scrap": 3,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 6
+ },
+ {
+  "id": "girder",
+  "hp": 4,
+  "scrap": 1,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 4
+ },
+ {
+  "id": "fuel",
+  "hp": 2,
+  "scrap": 0,
+  "cells": 0.4,
+  "sparks": 1,
+  "tonnage": 2,
+  "blast": {
+   "radius": 3,
+   "damage": 5,
+   "fuse": 4
+  }
+ },
+ {
+  "id": "reactor",
+  "hp": 6,
+  "scrap": 0,
+  "cells": 4,
+  "sparks": 0,
+  "tonnage": 10,
+  "blast": {
+   "radius": 5,
+   "damage": 9,
+   "fuse": 8
+  }
+ },
+ {
+  "id": "armor",
+  "hp": 12,
+  "scrap": 2,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 12,
+  "ramOnly": true
+ },
+ {
+  "id": "turret",
+  "hp": 4,
+  "scrap": 2,
+  "cells": 1,
+  "sparks": 0,
+  "tonnage": 15,
+  "behavior": "turret"
+ },
+ {
+  "id": "bay",
+  "hp": 14,
+  "scrap": 3,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 30,
+  "behavior": "bay"
+ },
+ {
+  "id": "shieldgen",
+  "hp": 40,
+  "scrap": 0,
+  "cells": 2,
+  "sparks": 0,
+  "tonnage": 40,
+  "behavior": "shieldgen"
+ },
+ {
+  "id": "bosscore",
+  "hp": 80,
+  "scrap": 0,
+  "cells": 3,
+  "sparks": 0,
+  "tonnage": 200,
+  "behavior": "core",
+  "blast": {
+   "radius": 4,
+   "damage": 8,
+   "fuse": 2
+  }
+ },
+ {
+  "id": "cache",
+  "hp": 4,
+  "scrap": 0,
+  "cells": 0,
+  "sparks": 2,
+  "tonnage": 10,
+  "behavior": "cache"
+ },
+ {
+  "id": "ice",
+  "hp": 2,
+  "scrap": 0,
+  "cells": 0,
+  "sparks": 2,
+  "tonnage": 2,
+  "brittle": true
+ },
+ {
+  "id": "pipe",
+  "hp": 2,
+  "scrap": 0,
+  "cells": 0.12,
+  "sparks": 1,
+  "tonnage": 3,
+  "blast": {
+   "radius": 2,
+   "damage": 4,
+   "fuse": 3
+  }
+ },
+ {
+  "id": "vent",
+  "hp": 6,
+  "scrap": 2,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 15,
+  "behavior": "vent"
+ },
+ {
+  "id": "grab",
+  "hp": 12,
+  "scrap": 3,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 30,
+  "behavior": "grab"
+ },
+ {
+  "id": "flesh",
+  "hp": 3,
+  "scrap": 0.4,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 3,
+  "regrow": true
+ },
+ {
+  "id": "nest",
+  "hp": 8,
+  "scrap": 0,
+  "cells": 1,
+  "sparks": 0,
+  "tonnage": 25,
+  "behavior": "nest",
+  "blast": {
+   "radius": 3,
+   "damage": 5,
+   "fuse": 5
+  }
+ },
+ {
+  "id": "shutter",
+  "hp": 12,
+  "scrap": 2,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 20,
+  "behavior": "shutter"
+ },
+ {
+  "id": "mirror",
+  "hp": 4,
+  "scrap": 0,
+  "cells": 0,
+  "sparks": 3,
+  "tonnage": 8,
+  "mirror": true
+ }
 ]

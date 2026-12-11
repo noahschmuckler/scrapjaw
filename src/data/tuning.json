@@ -38,7 +38,8 @@
   "massPerPower": 50,
   "maxMassPower": 3,
   "impactScale": 0.8,
-  "rattleMass": 4
+  "rattleMass": 4,
+  "heavyGravityMul": 1.8
  },
  "havoc": {
   "decayFrames": 180,
@@ -71,7 +72,11 @@
    "site",
    "boss"
   ],
-  "siteWaveMul": 1.6
+  "siteWaveMul": 1.6,
+  "densityPerThreat": 0.06,
+  "densityCap": 1.6,
+  "sapperEvery": 4,
+  "eliteEvery": 5
  },
  "graft": {
   "baseDurability": 100,
@@ -105,7 +110,14 @@
   "ventWarn": 40,
   "slagSpeed": 1.5,
   "grabWarn": 45,
-  "clawFrames": 420
+  "clawFrames": 420,
+  "nestPeriod": 200,
+  "miteCap": 8,
+  "sapperFrames": 180,
+  "shutterPeriod": 300,
+  "shutterOpen": 130,
+  "regrowFrames": 360,
+  "eliteHp": 3
  },
  "rampage": {
   "frames": 480,
@@ -121,5 +133,12 @@
   "restoreCost": 3,
   "rerollCost": 1,
   "cellChance": 0.004
- }
+ },
+ "mutators": [
+  "regrowth",
+  "fog",
+  "heavygravity",
+  "doublefuel",
+  "sapperseason"
+ ]
 }

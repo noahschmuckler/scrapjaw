@@ -1,4 +1,6 @@
-import { BIOMES, BOSSES, Chunk, genBoss, genFlow, genSite, genWreck } from './gen';
+import type { BossDef } from './gen';
+import { BIOMES, BOSSES, Chunk, genBoss, genFlow, genSite, genWreck, makeTitan } from './gen';
+import { makeElite } from './enemies';
 import { dropPickup, rollSite } from './grafts';
 import { BOSSCORE, TURRET } from './materials';
 import type { Sim } from './sim';
@@ -13,6 +15,10 @@ interface Row {
 }
 
 export type LegType = 'flow' | 'site' | 'wreck' | 'boss';
+
+export const MUTATOR_NAMES: Record<string, string> = {
+  regrowth: 'REGROWTH', fog: 'FOG', heavygravity: 'HEAVY GRAVITY', doublefuel: 'DOUBLE FUEL', sapperseason: 'SAPPER SEASON',
+};
 
 /**
  * Run structure: strings legs into sectors, streams generated rows into the top of
@@ -48,8 +54,11 @@ export class Director {
     for (let k = 0; k < n; k++) this.queue.push({ mat: null, flags: null, mark: 0 });
   }
 
-  private bossDef(sim: Sim) {
-    return BOSSES[(sim.sector - 1) % BOSSES.length];
+  private curBoss: BossDef | null = null;
+  /** Sectors 1-6 end in the six bosses, in order; after that, every sector ends in a Titan. */
+  private bossDef(sim: Sim): BossDef {
+    if (!this.curBoss) this.curBoss = sim.sector <= BOSSES.length ? BOSSES[sim.sector - 1] : makeTitan(sim.rng, sim.loop, sim.sector);
+    return this.curBoss;
   }
 
   /** Begin leg `this.leg` of the sector. */
@@ -59,9 +68,10 @@ export class Director {
     this.legFrames = 0;
     this.cacheDue = true;
     if (this.legType === 'boss') {
+      this.curBoss = null;
       this.pushGap(T.run.bossGapRows);
       this.pushChunk(genBoss(this.bossDef(sim)), true);
-      sim.events.push({ t: 'banner', text: 'WARNING', sub: this.bossDef(sim).name + ' INBOUND' });
+      sim.events.push({ t: 'banner', text: this.bossDef(sim).titan ? 'TITAN' : 'WARNING', sub: this.bossDef(sim).name + ' INBOUND' });
     } else if (this.legType === 'site') {
       this.pushGap(T.run.siteGapRows);
       this.pushChunk(genSite(sim.rng, biome, sim.threat), true);
@@ -82,7 +92,18 @@ export class Director {
       sim.threat++;
       sim.biome = (sim.sector - 1) % BIOMES.length;
       this.waveT = T.run.firstWaveFrames;
-      sim.events.push({ t: 'banner', text: 'SECTOR ' + sim.sector, sub: BIOMES[sim.biome].name + ' - THREAT ' + sim.threat });
+      let sub = BIOMES[sim.biome].name + ' - THREAT ' + sim.threat;
+      if (sim.biome === 0) {
+        // The biomes loop: one more mutator bends the rules from here on.
+        const left = (T.mutators as string[]).filter((m) => !sim.has(m));
+        if (left.length) {
+          const id = left[sim.rng.int(left.length)];
+          sim.mutators.push(id);
+          sim.events.push({ t: 'mutator', id });
+          sub = BIOMES[0].name + ' - LOOP ' + (sim.loop + 1) + ': ' + MUTATOR_NAMES[id];
+        }
+      }
+      sim.events.push({ t: 'banner', text: 'SECTOR ' + sim.sector, sub });
     }
     this.startLeg(sim);
   }
@@ -116,7 +137,7 @@ export class Director {
       w.off -= 8;
       if (this.queue.length === 0 && (this.legType === 'flow' || this.legType === 'wreck')) {
         const easy = this.structures === 0;
-        this.pushChunk(genFlow(sim.rng, BIOMES[sim.biome], { cache: this.cacheDue, threat: sim.threat, easy }));
+        this.pushChunk(genFlow(sim.rng, BIOMES[sim.biome], { cache: this.cacheDue, threat: sim.threat, easy, fuelMul: sim.has('doublefuel') ? 2 : 1 }));
         this.pushGap(sim.rng.range(7, 13));
         this.cacheDue = false;
         this.structures++;
@@ -149,6 +170,14 @@ export class Director {
         if (b.entered && b.bottomRow - b.h + 1 >= TOP + 9 && !b.locked) {
           b.locked = true;
           sim.events.push({ t: 'banner', text: b.def.name, sub: b.def.hint });
+          // Rings of orbiters spin up around the core.
+          for (const [radius, count, dir] of b.def.orbiters ?? []) {
+            for (let k = 0; k < count; k++) {
+              const o = sim.spawn('orbiter', 135, 60, (k / count) * Math.PI * 2);
+              o.x0 = radius;
+              o.vx = dir;
+            }
+          }
         }
       }
       const s = sim.site;
@@ -209,11 +238,20 @@ export class Director {
   }
 
   private wave(sim: Sim, slow: number): void {
-    this.waveT = Math.round(sim.rng.range(T.run.waveMin, T.run.waveMax) * slow);
+    // Spawn density: +6% per Threat, capped.
+    const density = Math.min(T.run.densityCap, 1 + T.run.densityPerThreat * sim.threat);
+    this.waveT = Math.round((sim.rng.range(T.run.waveMin, T.run.waveMax) * slow) / density);
     this.waves++;
     const x0 = sim.rng.range(50, 220);
-    // Swarm drones come in a V.
-    for (let k = -2; k <= 2; k++) sim.spawn('drone', x0 + k * 15, -12 - Math.abs(k) * 11, Math.abs(k) * 0.35);
+    // Swarm drones come in a V. From Threat 2, every few waves the leader is an Elite.
+    for (let k = -2; k <= 2; k++) {
+      const e = sim.spawn('drone', x0 + k * 15, -12 - Math.abs(k) * 11, Math.abs(k) * 0.35);
+      if (k === 0 && sim.threat >= 2 && this.waves % T.run.eliteEvery === 0) makeElite(e);
+    }
+    // Sappers: from Threat 1, or every wave in Sapper Season.
+    if (sim.has('sapperseason') || (sim.threat >= 1 && this.waves % T.run.sapperEvery === 0)) {
+      sim.spawn('sapper', sim.rng.chance(0.5) ? 20 : 250, -14);
+    }
     if (this.waves % T.run.rammerEvery === 0) {
       const n = 1 + Math.min(2, sim.threat);
       for (let k = 0; k < n; k++) sim.spawn('rammer', sim.rng.range(30, 240), -14 - k * 20, k);

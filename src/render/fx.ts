@@ -250,6 +250,29 @@ export class Fx {
           this.addShake(10);
           this.hitstop = Math.max(this.hitstop, 6);
           break;
+        case 'regrow':
+          this.spawn(e.x, e.y, 0, -0.3, 10, '#9a6cf0', 2);
+          break;
+        case 'mirror':
+          this.burst(e.x, e.y + 4, 6, 2.5, 10, ['#ffffff', '#5ef2ff']);
+          break;
+        case 'latch':
+          this.burst(e.x, e.y, 14, 3, 16, ['#ffffff', '#ff7aa8', '#f1e08a']);
+          this.addShake(3);
+          this.flash = Math.max(this.flash, 0.2);
+          this.flashColor = '#ff2e6c';
+          break;
+        case 'pulse':
+          this.rings.push({ x: e.x, y: e.y, r: 4, max: e.radius * 8 + 14, color: '#ffffff' });
+          this.flash = Math.max(this.flash, 0.35);
+          this.flashColor = '#5ef2ff';
+          this.hitstop = Math.max(this.hitstop, 3);
+          break;
+        case 'mutator':
+          this.flash = 0.5;
+          this.flashColor = '#9a6cf0';
+          this.addShake(4);
+          break;
         case 'site':
           this.flash = 0.45;
           this.flashColor = e.won ? '#ffd700' : '#ff2e6c';

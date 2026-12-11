@@ -11,9 +11,13 @@ export interface Material {
   /** Only Ram (Smash) damage can hurt it. */
   ramOnly?: boolean;
   /** Cells that do something each step (see sim/occupants.ts). */
-  behavior?: 'turret' | 'bay' | 'shieldgen' | 'core' | 'cache' | 'vent' | 'grab';
+  behavior?: 'turret' | 'bay' | 'shieldgen' | 'core' | 'cache' | 'vent' | 'grab' | 'nest' | 'shutter';
   /** Shattering one cracks its neighbours. */
   brittle?: boolean;
+  /** Grows back next to living cells of the same kind. */
+  regrow?: boolean;
+  /** Bounces bullets back; only blasts, beams and the Smash break it. */
+  mirror?: boolean;
 }
 
 export const MATERIALS = data as Material[];
@@ -41,3 +45,7 @@ export const ICE = mat('ice');
 export const PIPE = mat('pipe');
 export const VENT = mat('vent');
 export const GRAB = mat('grab');
+export const FLESH = mat('flesh');
+export const NEST = mat('nest');
+export const SHUTTER = mat('shutter');
+export const MIRROR = mat('mirror');

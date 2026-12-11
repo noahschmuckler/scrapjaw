@@ -43,7 +43,12 @@
     "burstCount": 10
    }
   ],
-  "hint": "BREAK THE SHIELD GENERATORS"
+  "hint": "BREAK THE SHIELD GENERATORS",
+  "half": [
+   "HAUL",
+   "MOTHER"
+  ],
+  "shieldName": "GENERATOR"
  },
  {
   "id": "smelter",
@@ -90,7 +95,12 @@
     "burstPeriod": 190,
     "burstCount": 8
    }
-  ]
+  ],
+  "half": [
+   "SMELT",
+   "EYE"
+  ],
+  "shieldName": "GENERATOR"
  },
  {
   "id": "gantry",
@@ -139,6 +149,172 @@
     "grabPeriod": 170,
     "burstPeriod": 170,
     "burstCount": 10
+   }
+  ],
+  "half": [
+   "GANT",
+   "RY"
+  ],
+  "shieldName": "GENERATOR"
+ },
+ {
+  "id": "broodhulk",
+  "name": "BROOD HULK",
+  "signature": "broodsac",
+  "hint": "BURST THE NESTS",
+  "half": [
+   "BROOD",
+   "HULK"
+  ],
+  "shieldName": "NEST",
+  "nestShield": true,
+  "legend": {
+   "O": "flesh",
+   "N": "nest",
+   "A": "armor",
+   "T": "turret",
+   "C": "bosscore",
+   "H": "hullblock",
+   "F": "fuel"
+  },
+  "rows": [
+   ".....OOOOOOOOOOOOOO.....",
+   "..OOOOOOOHHHHHHOOOOOOO..",
+   ".OOONOOOOHAAAAHOOOONOOO.",
+   "OOOOOOOOHHACCAHHOOOOOOOO",
+   "OOOFOOOOOHACCAHOOOOOFOOO",
+   "OOOOOOOOOHA..AHOOOOOOOOO",
+   ".OOONOOOHHT..THHOOONOOO.",
+   "..OOOOOO.OO..OO.OOOOOO..",
+   "...OO.OO........OO.OO..."
+  ],
+  "coreHp": 170,
+  "hpPerThreat": 1.25,
+  "phases": [
+   {
+    "gunPeriod": 200,
+    "nestPeriod": 130
+   },
+   {
+    "gunPeriod": 160,
+    "nestPeriod": 100
+   },
+   {
+    "gunPeriod": 120,
+    "nestPeriod": 80,
+    "burstPeriod": 180,
+    "burstCount": 10
+   }
+  ]
+ },
+ {
+  "id": "choirwheel",
+  "name": "CHOIRWHEEL",
+  "signature": "orbitblades",
+  "hint": "SHOOT THROUGH THE SPINNING RINGS",
+  "half": [
+   "CHOIR",
+   "WHEEL"
+  ],
+  "shieldName": "RING",
+  "orbiters": [
+   [
+    34,
+    6,
+    1
+   ],
+   [
+    56,
+    8,
+    -1
+   ]
+  ],
+  "legend": {
+   "H": "hullblock",
+   "P": "plating",
+   "G": "glass",
+   "A": "armor",
+   "T": "turret",
+   "C": "bosscore",
+   "R": "mirror"
+  },
+  "rows": [
+   "......HHHHHHHHHHHH......",
+   "...HHHPPGGGGGGGGPPHHH...",
+   ".HHPPPPPRHAAAAHRPPPPPHH.",
+   "HHPPGGPPHHACCAHHPPGGPPHH",
+   "HHPPGGPPHHACCAHHPPGGPPHH",
+   ".HHPPPPPRHA..AHRPPPPPHH.",
+   "...HHHPPTHA..AHTPPHHH...",
+   "......HHHH....HHHH......"
+  ],
+  "coreHp": 180,
+  "hpPerThreat": 1.25,
+  "phases": [
+   {
+    "gunPeriod": 180
+   },
+   {
+    "gunPeriod": 140,
+    "burstPeriod": 220,
+    "burstCount": 8
+   },
+   {
+    "gunPeriod": 100,
+    "burstPeriod": 140,
+    "burstCount": 12
+   }
+  ]
+ },
+ {
+  "id": "reactorheart",
+  "name": "REACTOR HEART",
+  "signature": "meltdown",
+  "hint": "HIT THE SHUTTERS WHILE THEY ARE OPEN",
+  "half": [
+   "REACT",
+   "HEART"
+  ],
+  "shieldName": "SHUTTER",
+  "shutterShield": true,
+  "legend": {
+   "H": "hullblock",
+   "P": "plating",
+   "A": "armor",
+   "T": "turret",
+   "C": "bosscore",
+   "X": "reactor",
+   "U": "shutter",
+   "I": "pipe",
+   "F": "fuel"
+  },
+  "rows": [
+   ".....HHHHHHHHHHHHHH.....",
+   "..HHHHPPPPPPPPPPPPHHHH..",
+   ".HHXXPPIIHAAAAHIIPPXXHH.",
+   "HHPXXPPPHHACCAHHPPPXXPHH",
+   "HPPPPFPPHAACCAAHPPFPPPPH",
+   "HHPPPPPPHHAUUAHHPPPPPPHH",
+   ".HHHPPPHHTA..ATHHPPPHHH.",
+   "...AAA.AA.A..A.AA.AAA..."
+  ],
+  "coreHp": 190,
+  "hpPerThreat": 1.25,
+  "phases": [
+   {
+    "gunPeriod": 180,
+    "burstPeriod": 260,
+    "burstCount": 10
+   },
+   {
+    "gunPeriod": 150,
+    "burstPeriod": 200,
+    "burstCount": 14
+   },
+   {
+    "gunPeriod": 110,
+    "burstPeriod": 140,
+    "burstCount": 18
    }
   ]
  }

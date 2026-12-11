@@ -43,6 +43,8 @@ export function bot(sim: Sim): Input {
   const c = Math.max(0, Math.min(COLS - 1, Math.floor((s.x + 1) / 8)));
   const r = w.rowOf(s.y - 30);
   if (s.smashCd === 0 && w.mat[r * COLS + c] && !input.mx) (input.my = -1), (input.smash = true);
+  // A Sapper on the hull: shake it off.
+  if (s.smashCd === 0 && sim.enemies.some((e) => e.def.behavior === 'sapper' && e.state >= 10)) input.smash = true;
   return input;
 }
 
@@ -66,6 +68,7 @@ if (isMain) {
       if (e.t === 'site') console.log(tm, e.won ? 'site WON' : 'site lost', 'integrity', 'sector', sim.sector);
       if (e.t === 'rampage' && e.on) console.log(tm, 'RAMPAGE');
       if (e.t === 'yank') console.log(tm, 'yanked');
+      if (e.t === 'mutator') console.log(tm, 'MUTATOR', e.id);
       if (e.t === 'bossDie') console.log(tm, `boss dead after ${((sim.frame - bossIn) / 60).toFixed(0)}s`);
     }
     if (sim.boss?.locked && !bossIn) bossIn = sim.frame;

@@ -27,6 +27,15 @@ export interface Atlas {
   flash: Record<string, HTMLCanvasElement>;
 }
 
+/** The Core sprite for a hull and paint job: [normal, white flash]. */
+export function coreLook(coreId: string, map: Record<string, string>): [HTMLCanvasElement, HTMLCanvasElement] {
+  const rows = (SPRITES[coreId === 'maw' ? 'core' : 'core_' + coreId] ?? SPRITES.core).map((r) => [...r].map((ch) => map[ch] ?? ch).join(''));
+  const c = makeCanvas(16, 16), f = makeCanvas(16, 16);
+  blit(c.getContext('2d')!, rows, 0, 0);
+  blit(f.getContext('2d')!, rows.map((r) => r.replace(/[^.]/g, '8')), 0, 0);
+  return [c, f];
+}
+
 export function buildAtlas(): Atlas {
   const tiles = makeCanvas(32, MATERIALS.length * 8);
   const tctx = tiles.getContext('2d')!;

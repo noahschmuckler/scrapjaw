@@ -1,12 +1,13 @@
 import { CRACKS, FONT, PALETTE, PAL_CHARS } from '../data/sprites';
 import { BUTTONS, ICON, iconX, InputManager, METER, swapCards } from '../input/input';
-import { grabLeft, turretLeft, ventLeft } from '../sim/enemies';
+import { MUTATOR_NAMES } from '../sim/director';
+import { grabLeft, shutterOpen, turretLeft, ventLeft } from '../sim/enemies';
 import { BIOMES } from '../sim/gen';
-import { Graft, GRAFT_DEFS, mendTarget, QUIRKS, RARITIES, shipMods, SLOTS } from '../sim/grafts';
-import { BOSSCORE, CACHE, GRAB, MATERIALS, REACTOR, TURRET, VENT } from '../sim/materials';
-import { Debris, Sim, T } from '../sim/sim';
+import { Graft, GRAFT_DEFS, mendTarget, orbitBlades, QUIRKS, RARITIES, shipMods, SLOTS } from '../sim/grafts';
+import { BOSSCORE, CACHE, GRAB, MATERIALS, MIRROR, NEST, REACTOR, SHUTTER, TURRET, VENT } from '../sim/materials';
+import { Debris, PAINTS, Sim, T } from '../sim/sim';
 import { CELL, COLS, ROWS, TOP, VIEW_H, VIEW_W, WORLD_X0 } from '../sim/world';
-import { Atlas, blit, buildAtlas, makeCanvas } from './atlas';
+import { Atlas, blit, buildAtlas, coreLook, makeCanvas } from './atlas';
 import { Fx } from './fx';
 
 export interface DebugInfo {
@@ -22,6 +23,8 @@ export interface Records {
   bestTonnage: number;
   totalTonnage: number;
   bossKills: number;
+  /** Signature grafts ever bolted on. */
+  seen: string[];
 }
 
 /** "TUNED - GREASY, HEAVY" */
@@ -50,6 +53,12 @@ export class Renderer {
   private tick = 0;
   private hintAlpha = 1;
   private lastShifts = -1;
+  /** The Core as painted: [sprite, white flash]. */
+  private look = coreLook('maw', {});
+
+  setLook(core: string, paint: string): void {
+    this.look = coreLook(core, PAINTS.find((p) => p.id === paint)?.map ?? {});
+  }
 
   constructor(readonly canvas: HTMLCanvasElement) {
     canvas.width = VIEW_W;
@@ -190,13 +199,30 @@ export class Renderer {
     // Enemies: winding up an attack makes them flash.
     for (const e of sim.enemies) {
       const spr = e.warn && (t >> 2) & 1 ? this.atlas.flash[e.def.id] : this.atlas.sprites[e.def.id];
-      g.drawImage(spr, Math.round(e.x - spr.width / 2), Math.round(e.y - spr.height / 2));
+      if (e.elite) {
+        // Elites are half again as big and wear a gold halo.
+        const ew = Math.round(spr.width * 1.5), eh = Math.round(spr.height * 1.5);
+        g.drawImage(spr, Math.round(e.x - ew / 2), Math.round(e.y - eh / 2), ew, eh);
+        this.circle(Math.round(e.x), Math.round(e.y), 11 + ((t >> 3) & 1), '#ffd700');
+      } else g.drawImage(spr, Math.round(e.x - spr.width / 2), Math.round(e.y - spr.height / 2));
+      if (e.def.behavior === 'sapper' && e.state >= 10) {
+        // Latched: a bar shows how long until the graft comes off.
+        g.fillStyle = '#ff2e6c';
+        g.fillRect(Math.round(e.x) - 5, Math.round(e.y) - 7, Math.round(10 * (1 - e.t / T.enemy.sapperFrames)), 1);
+        if ((t >> 3) & 1) this.text(input.touchSeen ? 'SMASH IT OFF' : 'SMASH IT OFF (L)', sim.ship.x, sim.ship.y - 26, '#ff7aa8', 'center');
+      }
     }
 
     // Player bullets: cyan / white.
     for (let i = 0; i < sim.bulletCount; i++) {
       const x = Math.round(sim.bx[i]), y = Math.round(sim.by[i]);
-      if (sim.bkind[i] === 2) {
+      if (sim.bkind[i] === 4) {
+        g.fillStyle = '#2fa36b';
+        g.fillRect(x - 2, y - 1, 4, 3);
+        g.fillRect(x - 1, y - 2, 2, 5);
+        g.fillStyle = (t >> 2) & 1 ? '#f1e08a' : '#7df29a';
+        g.fillRect(x - 1, y - 1, 2, 2);
+      } else if (sim.bkind[i] === 2) {
         g.fillStyle = '#e2622e';
         g.fillRect(x - 2, y - 2, 5, 5);
         g.fillStyle = '#f1e08a';
@@ -255,6 +281,16 @@ export class Renderer {
     }
     g.restore();
 
+    // Fog mutator: the top of the screen is murk; things loom out of it.
+    if (sim.has('fog')) {
+      g.fillStyle = BIOMES[sim.biome].bg;
+      for (let k = 0; k < 9; k++) {
+        g.globalAlpha = 0.97 - k * 0.1;
+        g.fillRect(0, 17 + k * 18 + Math.round(Math.sin(t * 0.03 + k) * 3), VIEW_W, 19);
+      }
+      g.globalAlpha = 1;
+    }
+
     // Rampage: the edges of the screen burn cyan.
     if (sim.rampage > 0) {
       g.globalAlpha = 0.25 + 0.15 * Math.sin(t * 0.5);
@@ -297,12 +333,35 @@ export class Renderer {
     const shielded = !!sim.boss && sim.boss.gens > 0;
     for (let i = 0; i < w.mat.length; i++) {
       const m = w.mat[i];
-      if (m !== REACTOR && m !== TURRET && m !== BOSSCORE && m !== CACHE && m !== VENT && m !== GRAB) continue;
+      if (m !== REACTOR && m !== TURRET && m !== BOSSCORE && m !== CACHE && m !== VENT && m !== GRAB && m !== NEST && m !== SHUTTER && m !== MIRROR) continue;
       const c = i % COLS;
       const x = c * CELL + WORLD_X0, y = ((i / COLS) | 0) * CELL + gridY;
       if (m === REACTOR) {
         g.fillStyle = pulse > 0.5 ? '#ffffff' : '#5ef2ff';
         g.fillRect(x + 3, y + 3, 2, 2);
+      } else if (m === NEST) {
+        // Something moves inside.
+        g.fillStyle = (t + c * 7) % 30 < 15 ? '#f1e08a' : '#7df29a';
+        g.fillRect(x + 3 + (((t + c * 3) >> 4) & 1), y + 3, 2, 2);
+      } else if (m === SHUTTER) {
+        if (shutterOpen(sim)) {
+          g.fillStyle = '#0b0d1a';
+          g.fillRect(x + 1, y + 1, 6, 6);
+          g.fillStyle = (t >> 2) & 1 ? '#5ef2ff' : '#2ab8e6';
+          g.fillRect(x + 2, y + 2, 4, 4);
+          g.fillStyle = '#ffffff';
+          g.fillRect(x + 3, y + 3, 2, 2);
+        } else {
+          // About to open: the slats flicker.
+          const left = T.enemy.shutterPeriod - (sim.frame % T.enemy.shutterPeriod);
+          if (left < 40 && (left >> 2) & 1) g.drawImage(this.atlas.tiles, 24, m * 8, 8, 8, x, y, 8, 8);
+        }
+      } else if (m === MIRROR) {
+        const k = (t + c * 9 + ((i / COLS) | 0) * 5) % 64;
+        if (k < 6) {
+          g.fillStyle = '#ffffff';
+          g.fillRect(x + k, y + k, 2, 2);
+        }
       } else if (m === TURRET) {
         const left = turretLeft(sim, c);
         if (left < T.enemy.turretWarn && (left >> 2) & 1) g.drawImage(this.atlas.tiles, 24, m * 8, 8, 8, x, y, 8, 8);
@@ -410,7 +469,7 @@ export class Renderer {
     const s = sim.ship;
     for (const tr of fx.trail) {
       g.globalAlpha = tr.life / 12;
-      g.drawImage(this.atlas.flash.core, Math.round(tr.x) - 8, Math.round(tr.y) - 8);
+      g.drawImage(this.look[1], Math.round(tr.x) - 8, Math.round(tr.y) - 8);
     }
     g.globalAlpha = 1;
     const cx = Math.round(s.x), cy = Math.round(s.y);
@@ -455,12 +514,14 @@ export class Renderer {
         g.fillRect(cx - 2, cy + 17, 4, 6 + (t % 5));
       }
     }
+    // Orbit Blades circle the hull.
+    for (const b of orbitBlades(sim)) g.drawImage(this.atlas.sprites.blade, Math.round(b.x) - 2, Math.round(b.y) - 2);
     if (sim.rampage > 0) {
       // Rampage: the Core swells to 1.5x and burns white-hot.
-      const img = (t >> 1) & 1 ? this.atlas.flash.core : this.atlas.sprites.core;
+      const img = (t >> 1) & 1 ? this.look[1] : this.look[0];
       g.drawImage(img, 0, 0, 16, 16, cx - 12, cy - 12, 24, 24);
       this.circle(cx, cy, 16 + (t % 6), '#5ef2ff');
-    } else g.drawImage(s.dashT > 0 ? this.atlas.flash.core : this.atlas.sprites.core, x, y);
+    } else g.drawImage(s.dashT > 0 ? this.look[1] : this.look[0], x, y);
 
     // Smash cooldown: a pip bar under the hull.
     if (s.smashCd > 0) {
@@ -558,7 +619,7 @@ export class Renderer {
       const frac = b.coreMax ? b.coreHp / b.coreMax : 1;
       g.fillStyle = b.gens > 0 ? '#2fa36b' : frac < 0.5 && (t >> 3) & 1 ? '#ffffff' : '#ff2e6c';
       g.fillRect(56, y + 8, Math.round(158 * frac), 3);
-      if (b.gens > 0) this.text('SHIELDED - ' + b.gens + ' GENERATOR' + (b.gens > 1 ? 'S' : ''), VIEW_W / 2, y + 14, '#7df29a', 'center');
+      if (b.gens > 0) this.text('SHIELDED - ' + b.gens + ' ' + b.def.shieldName + (b.gens > 1 ? 'S' : ''), VIEW_W / 2, y + 14, '#7df29a', 'center');
     }
 
     // Demolition Site: integrity bar with the goal marked, and the clock.
@@ -584,7 +645,7 @@ export class Renderer {
       g.globalAlpha = Math.max(0, a);
       g.fillStyle = 'rgba(11,13,26,0.7)';
       g.fillRect(0, 150, VIEW_W, 34);
-      this.text(bn.text, VIEW_W / 2, 156, bn.text === 'WARNING' ? '#ff2e6c' : '#ffffff', 'center', 2);
+      this.text(bn.text, VIEW_W / 2, 156, bn.text === 'WARNING' || bn.text === 'TITAN' ? '#ff2e6c' : bn.text === 'UNLOCKED' ? '#ffd700' : '#ffffff', 'center', 2);
       this.text(bn.sub, VIEW_W / 2, 172, '#949db5', 'center');
       const rec = this.records;
       if (rec && sim.frame < 200 && rec.bestAltitude > 0) {
@@ -593,6 +654,10 @@ export class Renderer {
       g.globalAlpha = 1;
     }
     if (this.hintAlpha > 0 && sim.frame > 60 * 14) this.hintAlpha -= 0.01;
+    // Active mutators, once the biomes have looped.
+    if (sim.mutators.length && this.hintAlpha <= 0) {
+      this.text('LOOP ' + (sim.loop + 1) + ': ' + sim.mutators.map((m) => MUTATOR_NAMES[m]).join(', '), 3, VIEW_H - 7, '#9a6cf0');
+    }
   }
 
   /** Slot full: pick what to replace, or keep what you have. Time runs at 20% while this is up. */
@@ -665,7 +730,7 @@ export class Renderer {
       g.globalAlpha = Math.max(0, this.hintAlpha);
       const lines = input.touchSeen
         ? ['DRAG LEFT THUMB TO FLY', 'HOLD VAC: SCRAP MENDS YOUR GRAFTS', 'SMASH GOES WHERE YOU STEER', 'TAP THE CELLS METER WHEN IT GLOWS: RAMPAGE', 'TAP A GRAFT ICON TO MEND IT FIRST']
-        : ['WASD MOVE   J FIRE   K VACUUM   L SMASH', 'SPACE RAMPAGE (FULL METER)   E SPEND RELICS', '1-6 MEND FOCUS   R RESTART   F AUTOFIRE'];
+        : ['WASD MOVE   J FIRE   K VACUUM   L SMASH', 'SPACE RAMPAGE (FULL METER)   E SPEND RELICS', '1-6 MEND FOCUS   R RESTART   F AUTOFIRE   H HANGAR'];
       lines.forEach((l, i) => this.text(l, VIEW_W / 2, (input.touchSeen ? 330 : 446) + i * 8, '#6b7694', 'center'));
       g.globalAlpha = 1;
     }
@@ -695,6 +760,7 @@ export class Renderer {
       `FRAME ${d.frameMs.toFixed(1)}MS  SIM ${d.simMs.toFixed(2)}MS`,
       `PARTICLES ${fx.count}  RATTLES ${sim.rattles}`,
       `GRAFT DEFS ${GRAFT_DEFS.length}  RELICS ${sim.relics}`,
+      `CORE ${sim.core.id}  LOOP ${sim.loop}  ${sim.mutators.join(' ')}`,
     ];
     g.fillStyle = 'rgba(11,13,26,0.75)';
     g.fillRect(2, 62, 126, lines.length * 7 + 3);

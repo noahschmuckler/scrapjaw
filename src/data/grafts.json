@@ -380,6 +380,71 @@
      "damage": 2
     }
    }
+  },
+  {
+   "id": "orbitblades",
+   "name": "ORBIT BLADES",
+   "slot": "wing",
+   "role": "Blades circle the ship, shredding and blocking shots",
+   "signatureOf": "choirwheel",
+   "wear": {
+    "model": "burn",
+    "per": 12
+   },
+   "passive": {
+    "orbit": {
+     "count": 2,
+     "radius": 24,
+     "damage": 1,
+     "every": 4,
+     "speed": 0.09,
+     "blockWear": 1.5
+    }
+   }
+  },
+  {
+   "id": "broodsac",
+   "name": "BROOD SAC",
+   "slot": "flank",
+   "role": "Hatches friendly drones that hunt enemies",
+   "signatureOf": "broodhulk",
+   "wear": {
+    "model": "fire",
+    "per": 3
+   },
+   "weapon": {
+    "kind": "brood",
+    "interval": 50,
+    "damage": 2,
+    "speed": 2.6,
+    "count": 1,
+    "spread": 0.6,
+    "life": 260
+   }
+  },
+  {
+   "id": "meltdown",
+   "name": "MELTDOWN CORE",
+   "slot": "aft",
+   "role": "Huge pulse, huge wear",
+   "signatureOf": "reactorheart",
+   "wear": {
+    "model": "pulse",
+    "amount": 4
+   },
+   "weapon": {
+    "kind": "pulse",
+    "interval": 200,
+    "damage": 9,
+    "speed": 0,
+    "count": 1,
+    "spread": 0,
+    "life": 0,
+    "blast": {
+     "radius": 6,
+     "damage": 9
+    }
+   }
   }
  ],
  "affixes": [

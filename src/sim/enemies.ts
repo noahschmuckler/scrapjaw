@@ -1,13 +1,13 @@
 import data from '../data/enemies.json';
-import { BAY, BOSSCORE, GRAB, MATERIALS, SHIELDGEN, TURRET, VENT } from './materials';
-import { dropPickup, hazardHit, nearestGraft, onKill, rollCache, yankGraft } from './grafts';
+import { BAY, BOSSCORE, GRAB, MATERIALS, NEST, SHIELDGEN, SHUTTER, TURRET, VENT } from './materials';
+import { dropPickup, hazardHit, nearestGraft, onKill, orbitBlock, rollCache, SLOTS, yankGraft } from './grafts';
 import type { Sim } from './sim';
 import { Debris, T } from './sim';
 import { CELL, cellX, colOf, COLS, TOP, VIEW_H, VIEW_W } from './world';
 
 export interface EnemyDef {
   id: string;
-  behavior: 'drone' | 'rammer' | 'bomb' | 'claw';
+  behavior: 'drone' | 'rammer' | 'bomb' | 'claw' | 'mite' | 'sapper' | 'orbiter';
   hp: number;
   radius: number;
   speed: number;
@@ -33,17 +33,30 @@ export interface Enemy {
   /** Per-enemy phase so a formation does not move as one. */
   a: number;
   state: number;
+  /** Orbiters: where on the ring it started. */
+  a0: number;
   /** True while winding up an attack: the renderer flashes it. */
   warn: boolean;
+  /** Tougher, fires a fan, drops a Relic. */
+  elite?: boolean;
 }
 
 export function spawnEnemy(sim: Sim, id: string, x: number, y: number, a = 0): Enemy {
   const def = ENEMY_DEFS.find((d) => d.id === id)!;
   const hp = Math.ceil(def.hp * Math.pow(T.enemy.hpPerThreat, sim.threat));
-  const e: Enemy = { def, x, y, vx: 0, vy: 0, hp, t: 0, x0: x, a, state: 0, warn: false };
+  const e: Enemy = { def, x, y, vx: 0, vy: 0, hp, t: 0, x0: x, a, a0: a, state: 0, warn: false };
   sim.enemies.push(e);
   return e;
 }
+
+export function makeElite(e: Enemy): Enemy {
+  e.elite = true;
+  e.hp *= T.enemy.eliteHp;
+  return e;
+}
+
+/** Reactor Heart shutters open on a shared cycle; closed, nothing gets through them. */
+export const shutterOpen = (sim: Sim): boolean => sim.frame % T.enemy.shutterPeriod < T.enemy.shutterOpen;
 
 export function damageEnemy(sim: Sim, e: Enemy, dmg: number): void {
   if (e.hp <= 0) return;
@@ -57,6 +70,7 @@ export function damageEnemy(sim: Sim, e: Enemy, dmg: number): void {
   onKill(sim);
   for (let k = 0; k < e.def.scrap; k++) sim.scatter(Debris.Scrap, e.x, e.y, 0, 0, 1);
   if (sim.rng.chance(e.def.cellChance)) sim.scatter(Debris.Cell, e.x, e.y, 0, 0, 4);
+  if (e.elite) sim.scatter(Debris.Relic, e.x, e.y, 0, 0, 1);
   sim.events.push({ t: 'enemyDie', x: e.x, y: e.y });
 }
 
@@ -90,7 +104,7 @@ export function stepEnemies(sim: Sim): void {
         const ph = (e.t + Math.floor(e.a * 40)) % fi;
         if (e.y > 16 && e.y < 320) {
           e.warn = ph > fi - 26;
-          if (ph === fi - 1) fireAimed(sim, e.x, e.y + 3);
+          if (ph === fi - 1) fireAimed(sim, e.x, e.y + 3, e.elite ? 3 : 1);
         }
         break;
       }
@@ -127,6 +141,72 @@ export function stepEnemies(sim: Sim): void {
         }
         e.warn = e.y > VIEW_H - 110 || Math.hypot(s.x - e.x, s.y - e.y) < 50;
         continue;
+      }
+      case 'mite': {
+        // Hive vermin: slow, fragile, and it does not stop coming.
+        const dx = s.x - e.x, dy = s.y - e.y;
+        const len = Math.hypot(dx, dy) || 1;
+        e.vx += ((dx / len) * d.speed - e.vx) * 0.05;
+        e.vy += ((dy / len) * d.speed - e.vy) * 0.05;
+        e.x += e.vx;
+        e.y += e.vy;
+        if (e.t > 720) e.hp = 0;
+        break;
+      }
+      case 'sapper': {
+        if (e.state >= 10) {
+          // Latched on: it rides the graft and pries it loose unless it is Smashed off.
+          const slot = e.state - 10;
+          if (!s.grafts[slot]) {
+            e.hp = 0;
+            sim.events.push({ t: 'enemyDie', x: e.x, y: e.y });
+            continue;
+          }
+          e.x = s.x + SLOTS[slot].ox * 1.25;
+          e.y = s.y + SLOTS[slot].oy * 1.25;
+          e.warn = true;
+          if (e.t >= T.enemy.sapperFrames) {
+            yankGraft(sim, slot);
+            e.hp = 0;
+            sim.events.push({ t: 'enemyDie', x: e.x, y: e.y });
+          }
+          continue;
+        }
+        const dx = s.x - e.x, dy = s.y - e.y;
+        const len = Math.hypot(dx, dy) || 1;
+        e.vx += ((dx / len) * d.speed - e.vx) * 0.07;
+        e.vy += ((dy / len) * d.speed - e.vy) * 0.07;
+        e.x += e.vx;
+        e.y += e.vy;
+        e.warn = len < 50;
+        if (e.t > 900) e.hp = 0;
+        else if (len < 12 && s.iframes === 0 && s.dashT === 0 && sim.rampage === 0) {
+          const slot = nearestGraft(sim, e.x, e.y);
+          if (slot < 0) break; // Bare Core: nothing to pry, so it just rams
+          e.state = 10 + slot;
+          e.t = 0;
+          sim.events.push({ t: 'latch', x: e.x, y: e.y });
+        }
+        continue;
+      }
+      case 'orbiter': {
+        // One bead of a ring turning around a boss core: it soaks shots meant for the core.
+        const b = sim.boss;
+        if (!b || b.dying) {
+          e.hp = 0;
+          sim.events.push({ t: 'enemyDie', x: e.x, y: e.y });
+          continue;
+        }
+        e.a += d.speed * e.vx;
+        e.x = b.cx + Math.cos(e.a) * e.x0;
+        e.y = b.cy + Math.sin(e.a) * e.x0 * 0.8;
+        const fi = 260;
+        const ph = (e.t + Math.floor(e.a0 * 41)) % fi;
+        if (b.locked && e.y > b.cy) {
+          e.warn = ph > fi - 26;
+          if (ph === fi - 1) fireAimed(sim, e.x, e.y + 3);
+        }
+        break;
       }
       case 'claw': {
         // A magnetic grab on a cable: it homes in and tears a graft off whole.
@@ -186,7 +266,7 @@ export function turretLeft(sim: Sim, col: number): number {
 export function stepOccupants(sim: Sim): void {
   const w = sim.world;
   const boss = sim.boss;
-  let gens = 0, coreHp = 0, coreN = 0, cx = 0, cy = 0;
+  let gens = 0, coreHp = 0, coreN = 0, cx = 0, cy = 0, mites = -1;
   for (let r = TOP; r < TOP + VIEW_H / CELL; r++) {
     for (let c = 0; c < COLS; c++) {
       const i = r * COLS + c;
@@ -230,6 +310,17 @@ export function stepOccupants(sim: Sim): void {
           sim.spawn('claw', x, y + 9);
           sim.events.push({ t: 'launch', x, y });
         }
+      } else if (m === NEST) {
+        if (boss?.def.nestShield) gens++;
+        const period = (boss?.locked && !boss.dying && boss.def.phases[boss.phase].nestPeriod) || T.enemy.nestPeriod;
+        if ((sim.frame + c * 43) % period !== 0 || y < 8) continue;
+        if (mites < 0) mites = sim.enemies.reduce((n, e) => n + (e.def.behavior === 'mite' ? 1 : 0), 0);
+        if (mites >= T.enemy.miteCap) continue;
+        mites++;
+        sim.spawn('mite', x, y + 6);
+        sim.events.push({ t: 'launch', x, y });
+      } else if (m === SHUTTER) {
+        if (boss?.def.shutterShield) gens++;
       } else if (m === SHIELDGEN) gens++;
       else if (m === BOSSCORE) {
         coreHp += w.hp[i];
@@ -279,7 +370,8 @@ export function stepBoss(sim: Sim): void {
       b.dying = 1;
       sim.bossKills++;
       sim.tonnage += 2000 * sim.havoc;
-      sim.enemies.forEach((e) => (e.def.behavior === 'bomb' || e.def.behavior === 'claw') && (e.hp = 0));
+      sim.enemies.forEach((e) => (e.def.behavior === 'bomb' || e.def.behavior === 'claw' || e.def.behavior === 'mite') && (e.hp = 0));
+      sim.regrow.length = 0;
       b.waveT = 0;
       sim.enemyBulletCount = 0;
       const w = sim.world;
@@ -316,7 +408,7 @@ export function stepEnemyBullets(sim: Sim): void {
     const y = (sim.eby[i] += sim.evy[i]);
     if (
       x < -6 || x > VIEW_W + 6 || y < -6 || y > VIEW_H + 6 ||
-      (sim.evy[i] < T.enemy.slagSpeed && w.solidAt(colOf(x), w.rowOf(y))) || hazardHit(sim, x, y, 1.5, 1, true)
+      (sim.evy[i] < T.enemy.slagSpeed && w.solidAt(colOf(x), w.rowOf(y))) || orbitBlock(sim, x, y) || hazardHit(sim, x, y, 1.5, 1, true)
     ) {
       const last = --sim.enemyBulletCount;
       sim.ebx[i] = sim.ebx[last];

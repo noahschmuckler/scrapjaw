@@ -6,7 +6,7 @@ import { Debris, T } from './sim';
 export type SlotKind = 'nose' | 'wing' | 'flank' | 'aft';
 
 export interface WeaponDef {
-  kind: 'bullet' | 'lob' | 'rail' | 'arc';
+  kind: 'bullet' | 'lob' | 'rail' | 'arc' | 'brood' | 'pulse';
   interval: number;
   damage: number;
   speed: number;
@@ -39,6 +39,7 @@ export interface GraftDef {
     shroud?: { recharge: number };
     exhaust?: { damage: number; every: number };
     tractor?: { range: number; crushEvery: number };
+    orbit?: { count: number; radius: number; damage: number; every: number; speed: number; blockWear: number };
   };
 }
 
@@ -205,7 +206,8 @@ export function shipMods(sim: Sim) {
     if (m.soak && m.soak > soak) (soak = m.soak), (soakSlot = i);
   });
   if (sim.rampage > 0) vacRange *= T.rampage.vacuumMul;
-  return { ramPower: ramPower + ramBonus, smashCdMul, vacRange, passive, soak, soakSlot, speed, tractor };
+  const core = sim.core;
+  return { ramPower: ramPower + ramBonus + core.ramBonus, smashCdMul, vacRange: vacRange * core.vacuumMul, passive, soak, soakSlot, speed: speed * core.speedMul, tractor };
 }
 
 // ------------------------------------------------------------------ attach / break
@@ -213,6 +215,8 @@ export function shipMods(sim: Sim) {
 export function attach(sim: Sim, slot: number, g: Graft): void {
   sim.ship.grafts[slot] = g;
   g.cd = 10;
+  // A signature graft, once worn, starts turning up in ordinary drops.
+  if (g.def.signatureOf && !sim.seen.includes(g.def.id)) sim.seen.push(g.def.id);
   sim.events.push({ t: 'attach', x: sim.ship.x + SLOTS[slot].ox, y: sim.ship.y + SLOTS[slot].oy, rarity: g.rarity });
 }
 
@@ -226,7 +230,7 @@ export function wear(sim: Sim, slot: number, amount: number): void {
   const g = sim.ship.grafts[slot];
   if (!g || amount <= 0 || sim.rampage > 0) return;
   const before = g.dur / g.max;
-  g.dur -= amount * g.wearMul;
+  g.dur -= amount * g.wearMul * sim.core.wearMul;
   if (g.dur <= 0 && g.quirk === 'phoenix' && !g.spent) {
     // Prototype quirk: it refuses to die the first time.
     g.spent = true;
@@ -431,6 +435,11 @@ export function stepGrafts(sim: Sim, firing: boolean): void {
       const hits = sim.sawAt(gx + Math.sign(SLOTS[i].ox) * 3, gy, ps.saw.half, sim.rng.roundP(ps.saw.damage * g.dmgMul * dmgMul));
       if (hits > 0) burn(sim, i, g, ps.saw.every);
     }
+    if (ps?.orbit && sim.frame % ps.orbit.every === 0) {
+      let hits = 0;
+      for (const b of orbitBlades(sim)) if (b.slot === i) hits += sim.sawAt(b.x, b.y, 3, sim.rng.roundP(ps.orbit.damage * g.dmgMul * dmgMul));
+      if (hits > 0) burn(sim, i, g, ps.orbit.every);
+    }
     if (ps?.shroud && g.charge > 0 && --g.charge === 0) sim.events.push({ t: 'shroudUp' });
     if (ps?.exhaust && s.moving) {
       if (sim.frame % ps.exhaust.every === 0) sim.sawAt(s.x, s.y + 22, 6, ps.exhaust.damage);
@@ -460,6 +469,10 @@ export function stepGrafts(sim: Sim, firing: boolean): void {
       sim.railShot(gx, gy - 4, dmg);
     } else if (wp.kind === 'arc') {
       fired = sim.arcShot(gx, gy - 4, dmg, wp.range!, wp.jumps!);
+    } else if (wp.kind === 'pulse') {
+      // Meltdown Core: one enormous friendly blast just ahead of the ship.
+      sim.addBlast(s.x, s.y - 34, wp.blast!.radius, sim.rng.roundP(wp.blast!.damage * g.dmgMul * dmgMul), 1, true);
+      sim.events.push({ t: 'pulse', x: s.x, y: s.y - 34, radius: wp.blast!.radius });
     } else {
       if (wp.scrapCost) {
         if (sim.scrap < wp.scrapCost) continue;
@@ -473,7 +486,7 @@ export function stepGrafts(sim: Sim, firing: boolean): void {
           const a = (count > 1 ? (k / (count - 1) - 0.5) * 2 * spread : 0) + (sim.rng.float() - 0.5) * wp.spread * (count > 1 ? 0.3 : 2);
           const sp = wp.speed * (wp.count > 1 ? 0.85 + sim.rng.float() * 0.3 : 1);
           const lob = wp.kind === 'lob';
-          sim.addBullet(mx, my, Math.sin(a) * sp, -Math.cos(a) * sp, dmg, wp.life, lob ? (wp.burn ? 2 : 1) : wp.heavy ? 3 : 0,
+          sim.addBullet(mx, my, Math.sin(a) * sp, -Math.cos(a) * sp, dmg, wp.life, lob ? (wp.burn ? 2 : 1) : wp.kind === 'brood' ? 4 : wp.heavy ? 3 : 0,
             wp.blast?.radius ?? 0, sim.rng.roundP((wp.blast?.damage ?? 0) * g.dmgMul * dmgMul));
         }
       }
@@ -483,15 +496,44 @@ export function stepGrafts(sim: Sim, firing: boolean): void {
       g.cd = 8;
       continue;
     }
-    g.cd = Math.max(2, Math.round(wp.interval * g.intervalMul));
+    g.cd = Math.max(2, Math.round(wp.interval * g.intervalMul * sim.core.fireMul));
     g.uses++;
     if (w.model === 'fire' && g.uses % w.per! === 0) wear(sim, i, 1);
     else if (w.model === 'pulse') wear(sim, i, w.amount ?? 1);
   }
 }
 
+/** Where the Orbit Blades are right now. */
+export function orbitBlades(sim: Sim): { x: number; y: number; slot: number }[] {
+  const out: { x: number; y: number; slot: number }[] = [];
+  const s = sim.ship;
+  for (let i = 0; i < SLOTS.length; i++) {
+    const o = s.grafts[i]?.def.passive?.orbit;
+    if (!o) continue;
+    for (let k = 0; k < o.count; k++) {
+      const a = sim.frame * o.speed * (i === 1 ? -1 : 1) + (k / o.count) * Math.PI * 2 + i;
+      out.push({ x: s.x + Math.cos(a) * o.radius, y: s.y + Math.sin(a) * o.radius, slot: i });
+    }
+  }
+  return out;
+}
+
+/** An enemy shot that runs into an Orbit Blade is batted away. */
+export function orbitBlock(sim: Sim, x: number, y: number): boolean {
+  for (const b of orbitBlades(sim)) {
+    if (Math.abs(b.x - x) < 5 && Math.abs(b.y - y) < 5) {
+      wear(sim, b.slot, sim.ship.grafts[b.slot]!.def.passive!.orbit!.blockWear);
+      sim.events.push({ t: 'deflect', x, y });
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Pulse wear for grafts that trigger on Smash. */
 export function onSmash(sim: Sim): void {
+  // A Smash shakes off any Sapper that has latched on.
+  for (const e of sim.enemies) if (e.def.behavior === 'sapper' && e.state >= 10) sim.hurtEnemy(e, 99);
   sim.ship.grafts.forEach((g, i) => {
     if (g && g.def.wear.model === 'pulse' && g.def.mods?.ramPower) wear(sim, i, g.def.wear.amount ?? 1);
   });
@@ -630,6 +672,9 @@ export function resolveSwap(sim: Sim, slot: number, decline: boolean): void {
 
 // ------------------------------------------------------------------ rolls
 
+/** Everything that can turn up in an ordinary drop: the commons, plus signatures the player has already worn. */
+export const dropPool = (sim: Sim): GraftDef[] => GRAFT_DEFS.filter((d) => !d.signatureOf || sim.seen.includes(d.id));
+
 /** Weighted pick without replacement. */
 function pickDefs(sim: Sim, pool: GraftDef[], n: number): GraftDef[] {
   const left = pool.slice();
@@ -647,9 +692,11 @@ function pickDefs(sim: Sim, pool: GraftDef[], n: number): GraftDef[] {
 
 /** Boss cache: three grafts. The first kill of a boss always includes its signature Abomination. */
 export function rollCache(sim: Sim, boss: BossDef, firstKill: boolean): Graft[] {
-  const common = GRAFT_DEFS.filter((d) => !d.signatureOf);
-  const sig = GRAFT_DEFS.find((d) => d.signatureOf === boss.id);
-  const withSig = !!sig && (firstKill || sim.rng.chance(0.25));
+  // A Titan carries the signatures of both wrecks it was built from, at even odds of dropping one.
+  const titan = boss.signatures;
+  const sig = titan ? graftDef(titan[sim.rng.int(titan.length)]) : GRAFT_DEFS.find((d) => d.signatureOf === boss.id);
+  const withSig = !!sig && (titan ? sim.rng.chance(0.5) : firstKill || sim.rng.chance(0.25));
+  const common = dropPool(sim).filter((d) => d !== sig);
   const out = pickDefs(sim, common, withSig ? 2 : 3).map((d) => {
     const roll = sim.rng.float();
     return rollGraft(sim, d, roll < T.graft.prototypeChance ? PROTOTYPE : roll < 0.55 ? TUNED : STANDARD);
@@ -660,12 +707,12 @@ export function rollCache(sim: Sim, boss: BossDef, firstKill: boolean): Graft[] 
 
 /** Salvage crate (in a Wreck, or tucked into a structure): a Junk or Standard graft, so a stripped ship can rebuild. */
 export function rollCrate(sim: Sim): Graft {
-  const def = pickDefs(sim, GRAFT_DEFS.filter((d) => !d.signatureOf), 1)[0];
+  const def = pickDefs(sim, dropPool(sim), 1)[0];
   return rollGraft(sim, def, sim.rng.chance(0.5) ? JUNK : STANDARD);
 }
 
 /** Demolition Site reward: Standard or Tuned. */
 export function rollSite(sim: Sim): Graft {
-  const def = pickDefs(sim, GRAFT_DEFS.filter((d) => !d.signatureOf), 1)[0];
+  const def = pickDefs(sim, dropPool(sim), 1)[0];
   return rollGraft(sim, def, sim.rng.chance(0.5) ? TUNED : STANDARD);
 }

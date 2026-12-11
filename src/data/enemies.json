@@ -43,5 +43,35 @@
   "scrap": 1,
   "cellChance": 0.1,
   "tonnage": 30
+ },
+ {
+  "id": "mite",
+  "behavior": "mite",
+  "hp": 1,
+  "radius": 3,
+  "speed": 1.0,
+  "scrap": 0,
+  "cellChance": 0.15,
+  "tonnage": 8
+ },
+ {
+  "id": "sapper",
+  "behavior": "sapper",
+  "hp": 3,
+  "radius": 4,
+  "speed": 1.5,
+  "scrap": 2,
+  "cellChance": 0.3,
+  "tonnage": 50
+ },
+ {
+  "id": "orbiter",
+  "behavior": "orbiter",
+  "hp": 14,
+  "radius": 5,
+  "speed": 0.022,
+  "scrap": 2,
+  "cellChance": 0.3,
+  "tonnage": 40
  }
 ]

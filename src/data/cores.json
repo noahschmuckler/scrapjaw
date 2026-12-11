@@ -1,0 +1,100 @@
+{
+ "cores": [
+  {
+   "id": "maw",
+   "name": "MAW CORE",
+   "text": "STRONG VACUUM",
+   "unlock": "",
+   "vacuumMul": 1,
+   "ramBonus": 0,
+   "smashCdMul": 1,
+   "fireMul": 1,
+   "speedMul": 1,
+   "wearMul": 1,
+   "bodyHalf": 5
+  },
+  {
+   "id": "ram",
+   "name": "RAM CORE",
+   "text": "STRONG SMASH, WEAKER GUNS",
+   "unlock": "KILL 3 BOSSES",
+   "need": {
+    "bossKills": 3
+   },
+   "vacuumMul": 0.8,
+   "ramBonus": 4,
+   "smashCdMul": 0.65,
+   "fireMul": 1.3,
+   "speedMul": 1,
+   "wearMul": 1,
+   "bodyHalf": 5
+  },
+  {
+   "id": "spindle",
+   "name": "SPINDLE CORE",
+   "text": "TINY, FAST, SLOW WEAR, WEAK VACUUM",
+   "unlock": "REACH ALTITUDE 2500",
+   "need": {
+    "bestAltitude": 2500
+   },
+   "vacuumMul": 0.65,
+   "ramBonus": 0,
+   "smashCdMul": 1,
+   "fireMul": 1,
+   "speedMul": 1.2,
+   "wearMul": 0.85,
+   "bodyHalf": 4
+  }
+ ],
+ "paints": [
+  {
+   "id": "stock",
+   "name": "STOCK",
+   "unlock": "",
+   "need": {},
+   "map": {}
+  },
+  {
+   "id": "rust",
+   "name": "RUST",
+   "unlock": "ALTITUDE 1000",
+   "need": {
+    "bestAltitude": 1000
+   },
+   "map": {
+    "6": "b",
+    "7": "c",
+    "5": "a",
+    "4": "9"
+   }
+  },
+  {
+   "id": "reef",
+   "name": "REEF",
+   "unlock": "ALTITUDE 3000",
+   "need": {
+    "bestAltitude": 3000
+   },
+   "map": {
+    "6": "p",
+    "7": "o",
+    "5": "q",
+    "4": "u"
+   }
+  },
+  {
+   "id": "royal",
+   "name": "ROYAL",
+   "unlock": "ALTITUDE 6000",
+   "need": {
+    "bestAltitude": 6000
+   },
+   "map": {
+    "6": "r",
+    "7": "t",
+    "5": "s",
+    "4": "n"
+   }
+  }
+ ]
+}

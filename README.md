@@ -2,7 +2,7 @@
 
 Endless vertical salvage shmup. Pixel art. Rampage-style destruction.
 
-**Status: M2, the full loop.** Three biomes, three bosses, Sites, Wrecks, Rampage, Relics, all sixteen grafts, affixes, scoring and saved records. No Threat mutators, Titans, extra Cores or unlocks yet (M3).
+**Status: M3, endless.** Six biomes, six bosses, then procedural Titans, loop mutators, Threat scaling, Sappers and Elites, nineteen grafts, three Cores, paint jobs and unlocks. What is left is M4: art pass, audio, balance, touch tuning and a performance pass.
 
 ## Run it
 
@@ -30,6 +30,7 @@ Add `#seed-1234` to the URL to replay the same run.
 | Rampage (meter full) | tap the glowing meter | Space | Y |
 | Spend Relics | RELIC | E | Select |
 | New run | NEW | R | Start |
+| Hangar (Core, paint, records; pauses the run) | SHIP | H | |
 | Debug overlay | DBG | ` or F3 | |
 | Sound | SND | M | |
 
@@ -37,7 +38,7 @@ Add `#seed-1234` to the URL to replay the same run.
 
 The camera climbs. A sector is Flow, Flow, Site, Flow, Wreck, Flow, Site, Boss; then the next sector starts in the next biome with Threat one higher.
 
-- **Biomes.** Orbital Slums (glass, easy collapse), Foundry Ring (fuel pipelines that chain until a valve, fuel tanks, dripping slag vents), Frozen Hulks (brittle ice that cracks its neighbours when it shatters).
+- **Biomes.** Orbital Slums (glass, easy collapse), Foundry Ring (fuel pipelines that chain until a valve, fuel tanks, dripping slag vents), Frozen Hulks (brittle ice that cracks its neighbours when it shatters), Hive Derelict (flesh that grows back beside living flesh; nests that hatch mites), Cathedral Station (vaults, wheel windows and mirrors that bounce bullets back), Reactor Graveyard (reactor casings everywhere: huge chain blasts).
 - **Grafts** bolt onto six slots (Nose, Wing x2, Flank x2, Aft). Weapons wear as they fire, passives over time, and a hit puts Stress on a graft instead of taking a life. At zero a graft pops off as a Husk: fly over it within 8 seconds to bolt it back on at 25%, or vacuum it for Scrap. A full slot slows time to 20% and asks which graft to replace.
 - **Rarity and affixes.** Junk, Standard, Tuned, Prototype (two affixes plus one quirk) and Abomination (boss signatures). Affixes are trade-offs: Overtuned, Reinforced, Hot-wired, Greasy, Hungry, Volatile, Salvage-grade, Heavy.
 - **Mend.** Every 20 Scrap vacuumed restores 12 durability to the Mend-focus graft (the most worn one unless you pick another).
@@ -45,18 +46,37 @@ The camera climbs. A sector is Flow, Flow, Site, Flow, Wreck, Flow, Site, Boss; 
 - **Relics** (gold shards, from Sites and rarely from cells). One rerolls a boss cache while it floats; three fully restore the Mend-focus graft.
 - **Sites.** The camera locks on a huge tower. Wreck it under 15% integrity, or dig out and kill every turret, before the clock runs out: a Relic and a Standard/Tuned graft.
 - **Wrecks.** A derelict ship with three salvage crates (Junk/Standard grafts) in its holds.
-- **Bosses.** Haulmother (container bombs; signature Container Launcher), Smelter-Eye (slag waves with one safe lane; smash vents to open more; signature Slag Cannon), The Gantry (magnetic claws that tear a graft off whole; cut the crane arms; signature Grab Arm). Break both shield generators, then the core.
+- **Bosses.** Haulmother (container bombs; signature Container Launcher), Smelter-Eye (slag waves with one safe lane; smash vents to open more; signature Slag Cannon), The Gantry (magnetic claws that tear a graft off whole; cut the crane arms; signature Grab Arm). Break both shield generators, then the core. Then Brood Hulk (regrowing flesh; burst its four nests; signature Brood Sac), Choirwheel (two rings of orbiters soak your shots; signature Orbit Blades) and Reactor Heart (its shutters only take damage while open; signature Meltdown Core).
+- **Titans.** From sector 7 every boss is a Titan: the left half of one boss welded to the right half of another along the core, with one modifier (two from the third loop): Frenzied, Armored or Swarming. Its cache has even odds of a signature from either half.
+- **Loops and mutators.** Each time the six biomes loop, one more mutator joins for the rest of the run: Regrowth (plating grows back), Fog, Heavy Gravity, Double Fuel, Sapper Season.
+- **Threat.** +1 per sector: more Stress per hit, tougher enemies and bosses, 6% more waves per Threat (capped at +60%). Sappers arrive from Threat 1: one latches onto a graft and pries it off whole after 3 seconds unless you Smash. From Threat 2 some wave leaders are Elites (triple hp, fan shots, drop a Relic).
+- **Cores.** Maw (the default), Ram (Smash +4 and 35% faster, everything fires 30% slower, shorter vacuum; unlock: 3 boss kills), Spindle (smaller, 20% faster, 15% less wear, much shorter vacuum; unlock: Altitude 2500). Paint jobs unlock at Altitude 1000, 3000 and 6000.
+- **Signature grafts** join the ordinary drop pool for good once you have worn one.
 - **Bare Core.** With no grafts left, a hit Rattles you: Scrap and Cells spill and the Havoc multiplier resets. There is no death.
-- **Records** (best Altitude, best Tonnage, total Tonnage, boss kills) and the sound/auto-fire settings are kept in localStorage.
+- **Records** (best Altitude, best Tonnage, total Tonnage, boss kills, signatures found), the chosen Core and paint, and the sound/auto-fire settings are kept in localStorage.
 
 The structures still work as in M0: bullets cannot hurt armor, so cut legs with the Smash and let the floors pancake.
 
 ## Layout
 
 - `src/sim/` deterministic 60Hz sim, no DOM. `sim.ts` (ship, bullets, blasts, debris, vacuum, Rampage), `world.ts` (scrolling cell window), `collapse.ts`, `slab.ts`, `gen.ts` (biome structures, Site, Wreck, boss prefabs), `grafts.ts` (wear, Stress, break, Husk, Mend, affixes, weapons and passives, Relics, rolls), `enemies.ts` (enemies, occupant cells, bosses), `director.ts` (sector sequence, Sites, waves, boss arena).
-- `src/data/` `materials.json`, `grafts.json` (grafts, rarities, affixes, quirks), `enemies.json`, `bosses.json`, `biomes.json`, `tuning.json` (every TUNE number), `sprites.ts`. A new graft that reuses an existing weapon or passive kind is a JSON entry plus a sprite.
+- `src/data/` `materials.json`, `grafts.json` (grafts, rarities, affixes, quirks), `enemies.json`, `bosses.json`, `biomes.json`, `cores.json` (Cores and paints), `tuning.json` (every TUNE number, the mutator list), `sprites.ts`. A new graft that reuses an existing weapon or passive kind is a JSON entry plus a sprite.
 - `src/render/` Canvas 2D renderer, atlas builder, presentation-only effects. `src/audio/` procedural SFX. `src/input/` keyboard, touch, gamepad.
-- `tests/` 77 sim tests: collapse, scrolling support for every biome's structures, Slabs, damage, vacuum, wear math and lifetimes, Stress, break / Husk, Mend, cache roll, affixes, every catalog graft, Rampage, Relics, Sites, all three bosses, determinism.
+- `tests/` 97 sim tests (the M3 ones cover regrowth, nests, shutters, mirrors, Sappers, orbiters, Elites, the three new signatures, Titans, mutators, density and Cores); the earlier ones: collapse, scrolling support for every biome's structures, Slabs, damage, vacuum, wear math and lifetimes, Stress, break / Husk, Mend, cache roll, affixes, every catalog graft, Rampage, Relics, Sites, all three bosses, determinism.
+
+## Decisions made in M3 (flagged OPEN, easy to change)
+
+- **Titans are welded halves**, not a new procedural generator: left half of one boss, right half of another, aligned on the core, loose parts pruned. Attack timers take the faster of the two.
+- **Boss core hp stops growing around Threat 3** (a cell tops out at 255 hp); later Titans get harder through modifiers, Stress and enemy hp instead.
+- **The Choirwheel's rings are orbiting enemies**, not rotating cells: they soak shots and fire back, and have to be shot through or thinned out.
+- **One mutator per loop, picked at random, and they stack.** Fog hides the top third of the screen and is presentation only.
+- **Mirrors** throw back at most one shot every 0.2s however fast you fire; blasts, the Rail Lance and the Smash break them.
+- **Flesh pays less Scrap** (40% chance per cell) because it regrows and could be farmed.
+- **A Bare Core cannot be sapped**: with no graft to pry, a Sapper just rams.
+- **Elites** are a tougher wave leader with a fan shot and a Relic drop, nothing more elaborate.
+- **Cores change numbers, not rules.** A Core picked in the hangar applies from the next run; paint applies at once.
+- **Unlocks come from lifetime records** (boss kills, best Altitude). There is no currency.
+- **Meltdown Core** burns out in about 80 seconds of holding fire; that is the point of it.
 
 ## Decisions made in M2 (flagged OPEN, easy to change)
 

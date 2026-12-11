@@ -2,7 +2,7 @@ import { Input } from '../sim/sim';
 import { VIEW_H, VIEW_W } from '../sim/world';
 
 export interface Button {
-  id: 'vac' | 'smash' | 'auto' | 'new' | 'dbg' | 'snd' | 'relic';
+  id: 'vac' | 'smash' | 'auto' | 'new' | 'dbg' | 'snd' | 'relic' | 'ship';
   x: number;
   y: number;
   r: number;
@@ -17,6 +17,7 @@ export const BUTTONS: Button[] = [
   { id: 'relic', x: 248, y: 352, r: 13, label: 'RELIC', touchOnly: true },
   { id: 'new', x: 14, y: 28, r: 10, label: 'NEW', touchOnly: false },
   { id: 'dbg', x: 38, y: 28, r: 10, label: 'DBG', touchOnly: false },
+  { id: 'ship', x: 62, y: 28, r: 10, label: 'SHIP', touchOnly: false },
   { id: 'snd', x: 232, y: 28, r: 10, label: 'SND', touchOnly: false },
   { id: 'auto', x: 256, y: 28, r: 10, label: 'AUTO', touchOnly: false },
 ];
@@ -58,7 +59,10 @@ export class InputManager {
   occupied: number[] = [];
   focus = -1;
 
-  onToggle: (id: 'dbg' | 'snd') => void = () => {};
+  onToggle: (id: 'dbg' | 'snd' | 'ship') => void = () => {};
+  /** While a panel (the hangar) is open, every tap and key goes to it. */
+  panel: { id: string; x: number; y: number; w: number; h: number }[] | null = null;
+  onPanel: (id: string) => void = () => {};
   onRestart: () => void = () => {};
   /** Fired on every user gesture (browsers only start audio from one). */
   onGesture: () => void = () => {};
@@ -68,12 +72,18 @@ export class InputManager {
       if (e.repeat) return;
       this.onGesture();
       const k = e.key.toLowerCase();
+      if (this.panel) {
+        this.onPanel('key:' + k);
+        if (k === ' ' || k === 'tab') e.preventDefault();
+        return;
+      }
       this.keys.add(k);
       if (k === 'l') this.smashQueued = true;
       else if (k === 'r') this.onRestart();
       else if (k === 'f') this.autoFire = !this.autoFire;
       else if (k === '`' || k === 'f3') this.onToggle('dbg');
       else if (k === 'm') this.onToggle('snd');
+      else if (k === 'h') this.onToggle('ship');
       else if (k >= '1' && k <= '6') this.slotQueued = Number(k) - 1;
       else if (k === 'x' || k === 'escape') this.declineQueued = true;
       else if (k === ' ') this.rampageQueued = true;
@@ -104,6 +114,10 @@ export class InputManager {
       this.autoFire = true;
     }
     const p = this.toView(e.clientX, e.clientY);
+    if (this.panel) {
+      for (const b of this.panel) if (p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h) this.onPanel(b.id);
+      return;
+    }
     if (this.swapSlots) {
       for (const c of swapCards(this.swapSlots)) {
         if (p.x >= c.x && p.x < c.x + c.w && p.y >= c.y && p.y < c.y + c.h) {
@@ -133,7 +147,7 @@ export class InputManager {
       else if (b.id === 'relic') this.relicQueued = true;
       else if (b.id === 'new') this.onRestart();
       else if (b.id === 'auto') this.autoFire = !this.autoFire;
-      else if (b.id === 'dbg' || b.id === 'snd') this.onToggle(b.id);
+      else if (b.id === 'dbg' || b.id === 'snd' || b.id === 'ship') this.onToggle(b.id);
       return;
     }
     // Anywhere else: a floating stick under the thumb (left side on touch; mouse can drag anywhere).

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Collapse } from '../src/sim/collapse';
-import { BIOMES, BOSSES, buildTower, Chunk, genBoss, genFlow, genSite, genWreck } from '../src/sim/gen';
+import { BIOMES, BOSSES, buildTower, Chunk, genBoss, genFlow, genSite, genWreck, makeTitan } from '../src/sim/gen';
+import { makeElite, shutterOpen } from '../src/sim/enemies';
 import {
   ABOMINATION, addScrap, AFFIXES, attach, dropPickup, GRAFT_DEFS, graftCount, hazardHit, JUNK, makeGraft, mendTarget, PROTOTYPE, RARITIES,
-  rollCache, rollGraft, shipMods, SLOTS, STANDARD, stress, TUNED, useRelic, wear,
+  dropPool, orbitBlades, rollCache, rollGraft, shipMods, SLOTS, STANDARD, stress, TUNED, useRelic, wear,
 } from '../src/sim/grafts';
-import { ARMOR, BOSSCORE, CACHE, FUEL, GIRDER, GLASS, GRAB, HULLBLOCK, ICE, PLATING, SHIELDGEN, TURRET, VENT } from '../src/sim/materials';
+import { ARMOR, BOSSCORE, CACHE, FLESH, FUEL, GIRDER, GLASS, GRAB, HULLBLOCK, ICE, MIRROR, NEST, PLATING, SHIELDGEN, SHUTTER, TURRET, VENT } from '../src/sim/materials';
 import { Rng } from '../src/sim/rng';
-import { Debris, Input, NO_INPUT, Sim, T } from '../src/sim/sim';
+import { CORES, Debris, Dmg, Input, NO_INPUT, Sim, T } from '../src/sim/sim';
 import { COLS, FLAG_ANCHOR, ROWS, TOP, World } from '../src/sim/world';
 
 function finish(c: Collapse, w: World, budget = 1e9): Int32Array[] {
@@ -620,7 +621,7 @@ describe('the other bosses', () => {
       sim.ship.y = 470;
       run(sim, 30);
       expect(sim.slabs.length, def.id).toBe(0);
-      expect(sim.boss!.gens, def.id).toBe(2);
+      expect(sim.boss!.gens, def.id).toBe({ broodhulk: 4, choirwheel: 0 }[def.id] ?? 2);
       expect(sim.boss!.coreCells, def.id).toBe(4);
       expect(GRAFT_DEFS.some((g) => g.signatureOf === def.id), def.id).toBe(true);
     });
@@ -829,7 +830,7 @@ describe('affixes and rarity', () => {
 
 describe('catalog grafts', () => {
   it('every graft has a slot, a wear model and can be bolted on and stepped', () => {
-    expect(GRAFT_DEFS.length).toBe(16);
+    expect(GRAFT_DEFS.length).toBe(19);
     for (const def of GRAFT_DEFS) {
       const sim = blankSim();
       const slot = SLOTS.findIndex((s) => s.kind === def.slot);
@@ -847,8 +848,8 @@ describe('catalog grafts', () => {
       const w = def.wear;
       let frames = 0;
       if (w.model === 'fire') frames = def.weapon!.interval * w.per!;
-      else if (w.model === 'pulse' && def.weapon) frames = def.weapon.interval / w.amount!;
-      else if (w.model === 'burn' && !def.passive?.saw) frames = w.per!;
+      else if (w.model === 'pulse' && def.weapon && def.id !== 'meltdown') frames = def.weapon.interval / w.amount!;
+      else if (w.model === 'burn' && !def.passive?.saw && !def.passive?.orbit) frames = w.per!;
       else if (w.model === 'tick') frames = w.per!;
       if (!frames) continue;
       const minutes = (frames * 100) / 3600;
@@ -1080,5 +1081,309 @@ describe('determinism', () => {
   });
   it('different seeds diverge', () => {
     expect(play(1).hash).not.toBe(play(2).hash);
+  });
+});
+
+describe('M3: new cells', () => {
+  it('flesh grows back beside living flesh, and stays dead once it is all gone', () => {
+    const sim = blankSim();
+    sim.world.set(10, R(20), ARMOR, FLAG_ANCHOR);
+    for (let c = 11; c < 15; c++) sim.world.set(c, R(20), FLESH);
+    sim.ship.y = 440;
+    sim.damageAt(11 * 8 + 3, 20 * 8 + 4, 99, Dmg.Ram);
+    expect(sim.world.solidAt(11, R(20))).toBe(false);
+    run(sim, 3); // the cut-off end falls away
+    run(sim, T.enemy.regrowFrames + 80);
+    // The stump had no living flesh beside it, so nothing grew.
+    expect(sim.world.solidAt(11, R(20))).toBe(false);
+
+    const b = blankSim();
+    b.world.set(10, R(20), ARMOR, FLAG_ANCHOR);
+    for (let c = 11; c < 15; c++) b.world.set(c, R(20), FLESH);
+    b.ship.y = 440;
+    b.damageAt(14 * 8 + 3, 20 * 8 + 4, 99, Dmg.Ram);
+    expect(b.world.solidAt(14, R(20))).toBe(false);
+    run(b, T.enemy.regrowFrames + 10);
+    expect(b.world.solidAt(14, R(20))).toBe(true);
+  });
+
+  it('plating only regrows under the Regrowth mutator', () => {
+    for (const on of [false, true]) {
+      const sim = blankSim();
+      if (on) sim.mutators.push('regrowth');
+      sim.world.set(10, R(20), ARMOR, FLAG_ANCHOR);
+      for (let c = 11; c < 15; c++) sim.world.set(c, R(20), PLATING);
+      sim.ship.y = 440;
+      sim.damageAt(14 * 8 + 3, 20 * 8 + 4, 99, Dmg.Ram);
+      run(sim, T.enemy.regrowFrames + 10);
+      expect(sim.world.solidAt(14, R(20))).toBe(on);
+    }
+  });
+
+  it('a nest hatches mites up to the cap, and stops when it is burst', () => {
+    const sim = blankSim();
+    sim.world.set(10, R(10), ARMOR, FLAG_ANCHOR);
+    sim.world.set(11, R(10), NEST);
+    sim.ship.x = 250;
+    sim.ship.y = 460;
+    sim.ship.iframes = 100000;
+    run(sim, T.enemy.nestPeriod * 3);
+    const n = sim.enemies.filter((e) => e.def.id === 'mite').length;
+    expect(n).toBeGreaterThanOrEqual(2);
+    expect(n).toBeLessThanOrEqual(T.enemy.miteCap);
+    sim.damageAt(11 * 8 + 3, 10 * 8 + 4, 99, Dmg.Ram);
+    sim.enemies.length = 0;
+    run(sim, T.enemy.nestPeriod * 2);
+    expect(sim.enemies.length).toBe(0);
+  });
+
+  it('a shutter only takes damage while it is open', () => {
+    const sim = blankSim();
+    sim.world.set(10, R(10), ARMOR, FLAG_ANCHOR);
+    sim.world.set(11, R(10), SHUTTER);
+    const i = R(10) * COLS + 11;
+    const hp = sim.world.hp[i];
+    while (shutterOpen(sim)) sim.step(NO_INPUT);
+    sim.damageAt(11 * 8 + 3, 10 * 8 + 4, 5, Dmg.Ram);
+    expect(sim.world.hp[i]).toBe(hp);
+    while (!shutterOpen(sim)) sim.step(NO_INPUT);
+    sim.damageAt(11 * 8 + 3, 10 * 8 + 4, 5, Dmg.Ram);
+    expect(sim.world.hp[i]).toBe(hp - 5);
+  });
+
+  it('mirrors bounce bullets back and break to blasts', () => {
+    const sim = blankSim();
+    for (let c = 15; c < 19; c++) sim.world.set(c, R(30), c === 15 ? ARMOR : MIRROR, c === 15 ? FLAG_ANCHOR : 0);
+    sim.ship.x = 135;
+    sim.ship.y = 400;
+    sim.ship.iframes = 100000;
+    let bounced = 0;
+    for (let k = 0; k < 200; k++) {
+      sim.step({ ...NO_INPUT, fire: true });
+      bounced += sim.events.filter((e) => e.t === 'mirror').length;
+    }
+    expect(bounced).toBeGreaterThan(0);
+    expect(cellsOf(sim, MIRROR).length).toBe(3);
+    sim.addBlast(17 * 8, 30 * 8 + 4, 3, 9, 1, true);
+    run(sim, 3);
+    expect(cellsOf(sim, MIRROR).length).toBe(0);
+  });
+});
+
+describe('M3: new enemies', () => {
+  it('a Sapper latches onto a graft and pries it off after 3 seconds', () => {
+    const sim = blankSim();
+    attach(sim, 2, makeGraft('vulcan', STANDARD));
+    const e = sim.spawn('sapper', sim.ship.x + 40, sim.ship.y);
+    run(sim, 80);
+    expect(e.state).toBe(12);
+    expect(sim.ship.grafts[2]).not.toBeNull();
+    run(sim, T.enemy.sapperFrames + 2);
+    expect(sim.ship.grafts[2]).toBeNull();
+    expect(sim.husks.length).toBe(1);
+    expect(sim.husks[0].graft.dur).toBe(100);
+  });
+
+  it('a Smash shakes a latched Sapper off', () => {
+    const sim = blankSim();
+    attach(sim, 2, makeGraft('vulcan', STANDARD));
+    const e = sim.spawn('sapper', sim.ship.x + 40, sim.ship.y);
+    run(sim, 80);
+    expect(e.state).toBe(12);
+    sim.step({ ...NO_INPUT, smash: true });
+    run(sim, T.enemy.sapperFrames + 2);
+    expect(sim.ship.grafts[2]).not.toBeNull();
+    expect(sim.enemies.length).toBe(0);
+  });
+
+  it('orbiters ring the boss core and die with it', () => {
+    const sim = arena(4);
+    sim.ship.x = 8;
+    sim.ship.y = 470;
+    sim.ship.iframes = 100000;
+    run(sim, 2);
+    const o = sim.spawn('orbiter', 135, 60, 1);
+    o.x0 = 34;
+    o.vx = 1;
+    run(sim, 100);
+    const d = Math.hypot(o.x - sim.boss!.cx, (o.y - sim.boss!.cy) / 0.8);
+    expect(d).toBeCloseTo(34, 0);
+    sim.boss!.dying = 1;
+    run(sim, 2);
+    expect(sim.enemies.length).toBe(0);
+  });
+
+  it('an Elite is tougher and drops a Relic', () => {
+    const sim = blankSim();
+    const a = sim.spawn('drone', 100, 100);
+    const hp = a.hp;
+    makeElite(a);
+    expect(a.hp).toBe(hp * T.enemy.eliteHp);
+    sim.hurtEnemy(a, 999);
+    let relic = false;
+    for (let i = 0; i < sim.debrisCount; i++) if (sim.dkind[i] === Debris.Relic) relic = true;
+    expect(relic).toBe(true);
+  });
+});
+
+describe('M3: new signature grafts', () => {
+  it('Orbit Blades bat enemy shots away and wear for it', () => {
+    const sim = blankSim();
+    attach(sim, 1, makeGraft('orbitblades', ABOMINATION));
+    const g = sim.ship.grafts[1]!;
+    run(sim, 3);
+    const b = orbitBlades(sim)[0];
+    expect(Math.hypot(b.x - sim.ship.x, b.y - sim.ship.y)).toBeCloseTo(24, 0);
+    let blocked = 0;
+    for (let k = 0; k < 60; k++) {
+      const p = orbitBlades(sim)[0];
+      sim.addEnemyBullet(p.x, p.y, 0, 0);
+      sim.step(NO_INPUT);
+      blocked += sim.events.filter((e) => e.t === 'deflect').length;
+    }
+    expect(blocked).toBeGreaterThan(20);
+    expect(g.dur).toBeLessThan(g.max);
+  });
+
+  it('Brood Sac drones curve into enemies', () => {
+    const sim = blankSim();
+    attach(sim, 3, makeGraft('broodsac', ABOMINATION));
+    sim.ship.iframes = 100000;
+    const e = sim.spawn('rammer', 40, 250);
+    e.state = 1;
+    e.t = -100000;
+    e.hp = 6;
+    run(sim, 400, { ...NO_INPUT, fire: true });
+    expect(e.hp).toBeLessThanOrEqual(0);
+  });
+
+  it('Meltdown Core clears a hole ahead of the ship and burns out fast', () => {
+    const sim = blankSim();
+    for (let c = 10; c < 24; c++) {
+      sim.world.set(c, R(40), ARMOR, FLAG_ANCHOR);
+      for (let r = 41; r < 46; r++) sim.world.set(c, R(r), PLATING);
+    }
+    sim.ship.x = 135;
+    sim.ship.y = 400;
+    attach(sim, 5, makeGraft('meltdown', ABOMINATION));
+    const before = sim.world.solidCount;
+    run(sim, 20, { ...NO_INPUT, fire: true });
+    expect(before - sim.world.solidCount).toBeGreaterThan(20);
+    expect(sim.ship.grafts[5]!.dur).toBeLessThan(sim.ship.grafts[5]!.max);
+    expect(sim.rattles).toBe(0);
+  });
+
+  it('a signature graft joins the ordinary drop pool once it has been worn', () => {
+    const sim = blankSim();
+    expect(dropPool(sim).some((d) => d.signatureOf)).toBe(false);
+    attach(sim, 5, makeGraft('meltdown', ABOMINATION));
+    expect(sim.seen).toEqual(['meltdown']);
+    expect(dropPool(sim).some((d) => d.id === 'meltdown')).toBe(true);
+    const next = new Sim(5, { seen: sim.seen });
+    expect(dropPool(next).length).toBe(dropPool(sim).length);
+  });
+});
+
+describe('M3: Titans', () => {
+  it('are two bosses welded along the core, hold together, and keep four core cells', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const def = makeTitan(new Rng(seed), seed % 3, 7);
+      for (const row of def.rows) expect(row.length, def.name).toBe(def.rows[0].length);
+      expect(def.rows[0].length).toBeLessThanOrEqual(COLS);
+      expect(def.mods!.length).toBe(Math.max(1, Math.min(2, seed % 3)));
+      expect(def.signatures!.length).toBe(2);
+      BOSSES.push(def);
+      const sim = arena(BOSSES.length - 1);
+      BOSSES.pop();
+      sim.ship.x = 8;
+      sim.ship.y = 470;
+      sim.ship.iframes = 100000;
+      run(sim, 30);
+      expect(sim.slabs.length, def.name).toBe(0);
+      expect(sim.boss!.coreCells, def.name).toBe(4);
+    }
+  });
+
+  it('can drop either half\'s signature', () => {
+    const def = makeTitan(new Rng(3), 1, 7);
+    const sim = blankSim();
+    const got = new Set<string>();
+    for (let k = 0; k < 80; k++) for (const g of rollCache(sim, def, true)) if (g.def.signatureOf) got.add(g.def.id);
+    expect([...got].sort()).toEqual([...def.signatures!].sort());
+  });
+
+  it('the seventh sector loops the biomes, adds a mutator, and ends in a Titan', () => {
+    const sim = new Sim(9);
+    sim.sector = 6;
+    sim.threat = 5;
+    sim.director.sequence = ['boss'];
+    const d = sim.director as unknown as { nextLeg(s: Sim): void };
+    d.nextLeg(sim);
+    expect(sim.sector).toBe(7);
+    expect(sim.biome).toBe(0);
+    expect(sim.loop).toBe(1);
+    expect(sim.mutators.length).toBe(1);
+    expect(sim.events.some((e) => e.t === 'banner' && e.text === 'TITAN')).toBe(true);
+  });
+});
+
+describe('M3: mutators and Cores', () => {
+  it('Heavy Gravity drops Slabs faster', () => {
+    const fall = (heavy: boolean) => {
+      const sim = blankSim();
+      if (heavy) sim.mutators.push('heavygravity');
+      sim.ship.x = 250;
+      sim.ship.y = 460;
+      for (let c = 10; c < 14; c++) sim.world.set(c, R(5), PLATING);
+      sim.collapse.request();
+      run(sim, 40);
+      return sim.slabs[0].y;
+    };
+    expect(fall(true)).toBeGreaterThan(fall(false) + 10);
+  });
+
+  it('Double Fuel doubles the fuel dressed into structures', () => {
+    const count = (mul: number) => {
+      let n = 0;
+      for (let seed = 1; seed <= 30; seed++) {
+        const ch = genFlow(new Rng(seed), BIOMES[0], { cache: false, threat: 0, easy: true, fuelMul: mul });
+        n += ch.mat.filter((m) => m === FUEL).length;
+      }
+      return n;
+    };
+    expect(count(2)).toBeGreaterThan(count(1) * 1.3);
+  });
+
+  it('spawn density rises with Threat and is capped', () => {
+    const gap = (threat: number) => {
+      const sim = new Sim(4);
+      sim.threat = threat;
+      const d = sim.director as unknown as { wave(s: Sim, slow: number): void; waveT: number };
+      let sum = 0;
+      for (let k = 0; k < 50; k++) (d.wave(sim, 1), (sum += d.waveT));
+      return sum / 50;
+    };
+    expect(gap(5)).toBeLessThan(gap(0) * 0.85);
+    expect(gap(40)).toBeGreaterThan((T.run.waveMin / T.run.densityCap) * 0.99);
+  });
+
+  it('three Cores: the Ram hits harder and shoots slower, the Spindle is small, fast and gentle on grafts', () => {
+    expect(CORES.map((c) => c.id)).toEqual(['maw', 'ram', 'spindle']);
+    const maw = new Sim(1), ram = new Sim(1, { core: 'ram' }), spin = new Sim(1, { core: 'spindle' });
+    expect(shipMods(ram).ramPower).toBeGreaterThan(shipMods(maw).ramPower);
+    expect(shipMods(ram).vacRange).toBeLessThan(shipMods(maw).vacRange);
+    expect(spin.bodyHalf).toBeLessThan(maw.bodyHalf);
+    expect(shipMods(spin).speed).toBeGreaterThan(1);
+    wear(maw, 2, 10);
+    wear(spin, 2, 10);
+    expect(spin.ship.grafts[2]!.dur).toBeGreaterThan(maw.ship.grafts[2]!.dur);
+    const shots = (sim: Sim) => {
+      sim.director.enabled = false;
+      sim.ship.grafts.fill(null);
+      let n = 0;
+      for (let k = 0; k < 240; k++) (sim.step({ ...NO_INPUT, fire: true }), (n += sim.events.filter((e) => e.t === 'shoot').length));
+      return n;
+    };
+    expect(shots(ram)).toBeLessThan(shots(maw));
   });
 });

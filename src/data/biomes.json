@@ -91,5 +91,98 @@
    ]
   ],
   "turretBase": 0.55
+ },
+ {
+  "id": "hive",
+  "name": "HIVE DERELICT",
+  "bg": "#120c14",
+  "star": [
+   "#9a6cf0",
+   "#5b3aa8",
+   "#3a2f2c"
+  ],
+  "style": {
+   "wall": "flesh",
+   "fuel": 0.04,
+   "reactor": 0.25,
+   "vents": 0
+  },
+  "gens": [
+   [
+    "hive",
+    0.5
+   ],
+   [
+    "tendril",
+    0.3
+   ],
+   [
+    "tower",
+    0.2
+   ]
+  ],
+  "turretBase": 0.5
+ },
+ {
+  "id": "cathedral",
+  "name": "CATHEDRAL STATION",
+  "bg": "#0d0c18",
+  "star": [
+   "#ffd700",
+   "#9a6cf0",
+   "#343d5c"
+  ],
+  "style": {
+   "wall": "glass",
+   "fuel": 0.05,
+   "reactor": 0.4,
+   "vents": 0
+  },
+  "gens": [
+   [
+    "nave",
+    0.45
+   ],
+   [
+    "ringarc",
+    0.3
+   ],
+   [
+    "bridge",
+    0.25
+   ]
+  ],
+  "turretBase": 0.6
+ },
+ {
+  "id": "graveyard",
+  "name": "REACTOR GRAVEYARD",
+  "bg": "#0a1014",
+  "star": [
+   "#5ef2ff",
+   "#1f6fd1",
+   "#1c5c4c"
+  ],
+  "style": {
+   "wall": "plating",
+   "fuel": 0.1,
+   "reactor": 1,
+   "vents": 0
+  },
+  "gens": [
+   [
+    "pile",
+    0.4
+   ],
+   [
+    "field",
+    0.3
+   ],
+   [
+    "tower",
+    0.3
+   ]
+  ],
+  "turretBase": 0.6
  }
 ]

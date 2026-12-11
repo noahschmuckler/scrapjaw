@@ -2,8 +2,9 @@ import { Sfx } from './audio/sfx';
 import { clampView, InputManager } from './input/input';
 import { Fx } from './render/fx';
 import { BIOMES } from './sim/gen';
+import { drawHangar, Hangar, hangarRects, unlocked } from './render/hangar';
 import { DebugInfo, Records, Renderer } from './render/render';
-import { Sim } from './sim/sim';
+import { CORES, PAINTS, Sim } from './sim/sim';
 import { VIEW_H, VIEW_W } from './sim/world';
 
 const STEP_MS = 1000 / 60;
@@ -16,12 +17,12 @@ let fx = new Fx();
 // Seed: "#seed-1234" in the URL replays that exact run; otherwise pick one.
 const m = /^#seed-(\d+)$/.exec(location.hash);
 const newSeed = () => (Math.random() * 0xffffffff) >>> 0;
-let sim = new Sim(m ? Number(m[1]) >>> 0 : newSeed());
+let sim: Sim;
 
 // Lifetime records live in localStorage (best Altitude, best Tonnage, total Tonnage, boss kills).
 const SAVE_KEY = 'scrapjaw.v1';
-const records: Records = { bestAltitude: 0, bestTonnage: 0, totalTonnage: 0, bossKills: 0 };
-const settings = { muted: false, autoFire: false };
+const records: Records = { bestAltitude: 0, bestTonnage: 0, totalTonnage: 0, bossKills: 0, seen: [] };
+const settings = { muted: false, autoFire: false, core: 'maw', paint: 'stock' };
 try {
   const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
   Object.assign(records, raw.records ?? {});
@@ -29,14 +30,32 @@ try {
 } catch {
   // No storage here (private mode, sandboxed frame): play on without saves.
 }
+// Cores and paints unlock from the records; anything the save names that is not (or no longer) unlocked falls back to stock.
+const unlockables = [...CORES.map((c) => ({ id: 'core:' + c.id, name: c.name, need: c.need })), ...PAINTS.map((p) => ({ id: 'paint:' + p.id, name: p.name + ' PAINT', need: p.need }))];
+const isOpen = (id: string): boolean => unlocked(unlockables.find((u) => u.id === id)?.need, records);
+if (!isOpen('core:' + settings.core) || !CORES.some((c) => c.id === settings.core)) settings.core = 'maw';
+if (!isOpen('paint:' + settings.paint) || !PAINTS.some((p) => p.id === settings.paint)) settings.paint = 'stock';
+const known = new Set(unlockables.filter((u) => isOpen(u.id)).map((u) => u.id));
+const hangar: Hangar = { open: false, core: settings.core, paint: settings.paint };
+sim = new Sim(m ? Number(m[1]) >>> 0 : newSeed(), { core: settings.core, seen: records.seen });
+
 /** What this run has already added to the lifetime totals. */
 let banked = { tonnage: 0, kills: 0 };
+/** An unlock waiting for a quiet moment to be announced. */
+let toast = '';
 function save(): void {
   records.bestAltitude = Math.max(records.bestAltitude, Math.floor(sim.altitude / 8));
   records.bestTonnage = Math.max(records.bestTonnage, sim.tonnage);
   records.totalTonnage += sim.tonnage - banked.tonnage;
   records.bossKills += sim.bossKills - banked.kills;
   banked = { tonnage: sim.tonnage, kills: sim.bossKills };
+  for (const id of sim.seen) if (!records.seen.includes(id)) records.seen.push(id);
+  // Anything newly unlocked gets announced.
+  const fresh = unlockables.filter((u) => !known.has(u.id) && isOpen(u.id));
+  if (fresh.length) {
+    fresh.forEach((u) => known.add(u.id));
+    toast = fresh.map((u) => u.name).join(', ') + ' - SEE THE HANGAR';
+  }
   settings.muted = sfx.muted;
   settings.autoFire = input.autoFire;
   try {
@@ -53,8 +72,9 @@ function begin(): void {
   banked = { tonnage: 0, kills: 0 };
   renderer.records = records;
   renderer.reset();
+  renderer.setLook(sim.core.id, settings.paint);
   // Handy for poking at the sim from the console.
-  hooks.scrapjaw = { sim, fx, input };
+  hooks.scrapjaw = { sim, fx, input, records, hangar };
 }
 
 // Integer scaling only, measured in device pixels so the art stays crisp on any DPR.
@@ -73,15 +93,48 @@ const input = new InputManager((cx, cy) => {
 });
 const dbg: DebugInfo = { on: false, frameMs: 0, simMs: 0, fps: 60 };
 input.onGesture = () => sfx.unlock();
-input.onToggle = (id) => {
-  if (id === 'dbg') dbg.on = !dbg.on;
-  else sfx.muted = !sfx.muted;
-};
-input.onRestart = () => {
+const restart = (): void => {
   save();
-  sim = new Sim(newSeed());
+  sim = new Sim(newSeed(), { core: settings.core, seen: records.seen });
   begin();
 };
+const setHangar = (open: boolean): void => {
+  if (open) (save(), (hangar.core = settings.core), (hangar.paint = settings.paint));
+  hangar.open = open;
+  input.panel = open ? hangarRects() : null;
+};
+input.onToggle = (id) => {
+  if (id === 'dbg') dbg.on = !dbg.on;
+  else if (id === 'ship') setHangar(true);
+  else sfx.muted = !sfx.muted;
+};
+input.onPanel = (id) => {
+  // Keys: 1-3 pick a Core, 4-7 a paint, Enter launches, H or Esc goes back.
+  if (id.startsWith('key:')) {
+    const k = id.slice(4);
+    if (k >= '1' && k <= '3') id = 'core:' + CORES[Number(k) - 1].id;
+    else if (k >= '4' && k <= '7') id = 'paint:' + PAINTS[Number(k) - 4].id;
+    else if (k === 'enter') id = 'launch';
+    else if (k === 'h' || k === 'escape') id = 'resume';
+    else return;
+  }
+  const [kind, what] = id.split(':');
+  if (kind === 'core' && isOpen(id)) hangar.core = what;
+  else if (kind === 'paint' && isOpen(id)) {
+    hangar.paint = settings.paint = what;
+    renderer.setLook(sim.core.id, what);
+  } else if (kind === 'launch') {
+    settings.core = hangar.core;
+    setHangar(false);
+    restart();
+  } else if (kind === 'resume') {
+    // A Core picked here is kept for the next run.
+    settings.core = hangar.core;
+    setHangar(false);
+    save();
+  }
+};
+input.onRestart = restart;
 sfx.muted = settings.muted;
 if (settings.autoFire) input.autoFire = true;
 begin();
@@ -100,6 +153,7 @@ function frame(now: number): void {
 
   // Fixed 60Hz sim, decoupled from the display's refresh rate.
   let steps = 0;
+  if (hangar.open) acc = 0; // paused
   while (acc >= STEP_MS && steps < 4) {
     acc -= STEP_MS;
     steps++;
@@ -120,8 +174,13 @@ function frame(now: number): void {
     fx.update();
   }
   if (acc > STEP_MS * 4) acc = 0;
+  if (toast && !fx.banner && sim.frame > 200) {
+    fx.banner = { text: 'UNLOCKED', sub: toast, life: 170 };
+    toast = '';
+  }
 
   renderer.draw(sim, fx, input, dbg, sfx.muted);
+  if (hangar.open) drawHangar(renderer, hangar, records, sim.core.id, input.touchSeen, Math.floor(now / 16));
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
