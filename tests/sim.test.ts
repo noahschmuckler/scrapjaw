@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Collapse } from '../src/sim/collapse';
-import { BIOMES, BOSSES, buildTower, Chunk, genBoss, genFlow, genSite, genWreck, makeTitan } from '../src/sim/gen';
+import { BIOMES, BOSS_TOP, BOSSES, buildTower, Chunk, genBoss, genFlow, genSite, genWreck, makeTitan } from '../src/sim/gen';
 import { makeElite, shutterOpen } from '../src/sim/enemies';
 import {
   ABOMINATION, addScrap, AFFIXES, attach, dropPickup, GRAFT_DEFS, graftCount, hazardHit, JUNK, makeGraft, mendTarget, PROTOTYPE, RARITIES,
@@ -8,7 +8,7 @@ import {
 } from '../src/sim/grafts';
 import { ARMOR, BOSSCORE, BULKHEAD, CACHE, FLESH, FUEL, GIRDER, GLASS, GRAB, HULLBLOCK, ICE, MIRROR, NEST, PLATING, SHIELDGEN, SHUTTER, TURRET, VENT } from '../src/sim/materials';
 import { Rng } from '../src/sim/rng';
-import { CORES, Debris, Dmg, Input, NO_INPUT, Sim, T } from '../src/sim/sim';
+import { CORES, Debris, Dmg, Input, newBoss, NO_INPUT, Sim, T } from '../src/sim/sim';
 import { COLS, FLAG_ANCHOR, ROWS, TOP, World } from '../src/sim/world';
 
 function finish(c: Collapse, w: World, budget = 1e9): Int32Array[] {
@@ -541,15 +541,109 @@ function arena(which = 0): Sim {
     const ch = genBoss(def);
     const top = TOP + 7;
     for (let r = 0; r < ch.h; r++) for (let c = 0; c < COLS; c++) if (ch.get(c, r)) sim.world.set(c, top + r, ch.get(c, r), ch.flags[r * COLS + c]);
-    sim.boss = {
-      def, bottomRow: top + ch.h - 1, h: ch.h, entered: true, locked: true,
-      gens: 0, coreHp: 0, coreCells: 0, coreMax: 0, phase: 0, dying: 0, cacheGroup: 0,
-      firstKill: false, rerolled: false, waveT: 0, waveGap: 135, done: false, cx: 135, cy: 60,
-    };
+    sim.boss = newBoss(def, top + ch.h - 1, true, 0);
     sim.collapse.request();
     return sim;
 }
 const cellsOf = (sim: Sim, m: number) => Array.from(sim.world.mat.keys()).filter((i) => sim.world.mat[i] === m);
+
+describe('boss reinforcements', () => {
+  const wings = (sim: Sim) => sim.slabs.filter((s) => s.kin !== undefined);
+  const strip = (sim: Sim, m: number) => cellsOf(sim, m).forEach((i) => sim.world.remove(i));
+
+  it('reaches up off the top of the screen when streamed in', () => {
+    const ch = genBoss(BOSSES[0], BOSS_TOP);
+    expect(ch.h).toBe(BOSSES[0].rows.length + BOSS_TOP);
+    for (let r = 0; r < BOSS_TOP; r++) expect(ch.get(COLS >> 1, r)).toBe(ARMOR);
+  });
+
+  it('lowers a wing once the core has been open long enough, and the wing re-shields it', () => {
+    const sim = arena();
+    sim.ship.x = 20; sim.ship.y = 440;
+    run(sim, 5);
+    strip(sim, SHIELDGEN);
+    run(sim, T.boss.exposeFrames - 20);
+    expect(wings(sim).length).toBe(0);
+    expect(sim.boss!.gens).toBe(0);
+    run(sim, 40);
+    expect(wings(sim).length).toBe(1);
+    expect(sim.boss!.reserve).toBe(T.boss.reserve - 1);
+    run(sim, 260);
+    expect(wings(sim).length).toBe(0);
+    expect(sim.boss!.gens).toBe(1);
+    // Docked wings hang from their boom: nothing came loose.
+    run(sim, 60);
+    expect(sim.boss!.gens).toBe(1);
+    expect(sim.world.mat[sim.boss!.side < 0 ? 9 : 23]).toBe(GIRDER);
+  });
+
+  it('closes a bulkhead door over the channel under the core', () => {
+    const sim = arena();
+    sim.ship.x = 20; sim.ship.y = 440;
+    run(sim, 5);
+    const b = sim.boss!;
+    const row = b.coreRow + 3;
+    expect(sim.world.solidAt(16, row)).toBe(false);
+    strip(sim, SHIELDGEN);
+    run(sim, T.boss.exposeFrames + 400);
+    expect(sim.world.mat[row * COLS + 16]).toBe(BULKHEAD);
+    expect(sim.world.mat[row * COLS + 17]).toBe(BULKHEAD);
+    expect(b.door).toBe(null);
+  });
+
+  it('runs out of wings, and then the core stays open', () => {
+    const sim = arena();
+    sim.ship.x = 20; sim.ship.y = 440;
+    run(sim, 5);
+    for (let k = 0; k < 8; k++) {
+      strip(sim, SHIELDGEN);
+      run(sim, T.boss.exposeFrames + 330);
+    }
+    expect(sim.boss!.reserve).toBe(0);
+    strip(sim, SHIELDGEN);
+    run(sim, T.boss.exposeFrames + 330);
+    expect(sim.boss!.gens).toBe(0);
+    expect(wings(sim).length).toBe(0);
+  });
+
+  it('a core break lashes out and calls a wing at once', () => {
+    const sim = arena();
+    sim.ship.x = 20; sim.ship.y = 440;
+    run(sim, 5);
+    strip(sim, SHIELDGEN);
+    run(sim, 2);
+    for (const i of cellsOf(sim, BOSSCORE)) sim.world.hp[i] = Math.floor(sim.world.hp[i] * 0.7);
+    const before = sim.enemyBulletCount;
+    sim.step(NO_INPUT);
+    expect(sim.events.some((e) => e.t === 'coreBreak')).toBe(true);
+    expect(sim.enemyBulletCount).toBeGreaterThan(before + 3);
+    expect(wings(sim).length).toBe(1);
+  });
+
+  it('the core flinches when it is hurt', () => {
+    const sim = arena();
+    sim.ship.x = 135; sim.ship.y = 300;
+    run(sim, 5);
+    strip(sim, SHIELDGEN);
+    let hits = 0;
+    for (let f = 0; f < 200; f++) {
+      sim.step({ ...NO_INPUT, fire: true });
+      hits += sim.events.filter((e) => e.t === 'coreHit').length;
+    }
+    expect(hits).toBeGreaterThan(0);
+  });
+
+  it('lets go of everything when the core dies', () => {
+    const sim = arena();
+    sim.ship.x = 20; sim.ship.y = 440;
+    run(sim, 5);
+    strip(sim, SHIELDGEN);
+    run(sim, T.boss.exposeFrames + 330);
+    strip(sim, BOSSCORE);
+    run(sim, 400);
+    for (let r = 0; r < TOP + 20; r++) for (let c = 0; c < COLS; c++) expect(sim.world.solidAt(c, r)).toBe(false);
+  });
+});
 
 describe('Haulmother', () => {
 

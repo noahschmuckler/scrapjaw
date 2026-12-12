@@ -109,6 +109,11 @@ export type SimEvent =
   | { t: 'charge'; x: number; y: number }
   | { t: 'launch'; x: number; y: number }
   | { t: 'bossPhase'; phase: number }
+  | { t: 'coreHit'; x: number; y: number; frac: number }
+  | { t: 'coreBreak'; x: number; y: number; stage: number }
+  | { t: 'wing'; x: number; side: number }
+  | { t: 'dock'; x: number; y: number }
+  | { t: 'door'; x: number; y: number }
   | { t: 'bossDie'; x: number; y: number }
   | { t: 'cache' }
   | { t: 'crate'; x: number; y: number }
@@ -156,7 +161,31 @@ export interface BossState {
   done: boolean;
   cx: number;
   cy: number;
+  /** Reinforcement wings it still has to lower in. */
+  reserve: number;
+  /** Frames the core has been exposed (no shield). */
+  exposeT: number;
+  /** Which side the last wing came down (-1 left, 1 right). */
+  side: number;
+  /** Grid row of the top of the core (-1 until it is found). */
+  coreRow: number;
+  /** A docked wing closing a bulkhead door under the core. */
+  door: { side: number; t: number } | null;
+  /** Core hit points left, in quarters (3 = above 75%). Each quarter lost is a core break. */
+  quarter: number;
+  /** A core break calls the next wing at once. */
+  rush: boolean;
+  /** Frames the core keeps flinching after a hit. */
+  hurt: number;
 }
+
+/** `loop` = full laps of the six biomes: each lap the bosses bring one more wing. */
+export const newBoss = (def: BossDef, bottomRow: number, live: boolean, loop: number): BossState => ({
+  def, bottomRow, h: def.rows.length, entered: live, locked: live,
+  gens: 0, coreHp: 0, coreCells: 0, coreMax: 0, phase: 0, dying: 0, cacheGroup: 0,
+  firstKill: false, rerolled: false, waveT: 0, waveGap: 135, done: false, cx: 135, cy: 60,
+  reserve: Math.min(T.boss.reserveMax, T.boss.reserve + loop), exposeT: 0, side: 1, coreRow: -1, door: null, quarter: 3, rush: false, hurt: 0,
+});
 
 /** A Demolition Site: the camera locks on a huge structure until it is wrecked or time runs out. */
 export interface SiteState {
@@ -635,6 +664,11 @@ export class Sim {
     w.hp[i] -= dmg;
     w.touch(i);
     this.events.push({ t: 'crack', x, y, mat: m });
+    if (m === BOSSCORE && this.boss) {
+      // The core flinches: the whole boss reads the hit.
+      if (this.boss.hurt < 5) this.events.push({ t: 'coreHit', x: this.boss.cx, y: this.boss.cy, frac: this.boss.coreMax ? this.boss.coreHp / this.boss.coreMax : 1 });
+      this.boss.hurt = 10;
+    }
     return HIT_DAMAGED;
   }
 
@@ -1040,7 +1074,12 @@ export class Sim {
   private stepSlabs(): void {
     if (this.slabs.length === 0) return;
     for (const s of this.slabs) {
-      if (s.hang > 0) {
+      if (s.kin !== undefined) {
+        // A boss wing on its boom: lowered at a steady crawl, shoving aside whatever is in the way.
+        s.vy = T.boss.wingSpeed;
+        s.y = Math.min(s.kin, s.y + s.vy);
+        this.plough(s);
+      } else if (s.hang > 0) {
         s.hang--;
       } else {
         s.vy = Math.min(s.vy + T.slab.gravity * (this.has('heavygravity') ? T.slab.heavyGravityMul : 1), T.slab.maxSpeed);
@@ -1057,7 +1096,10 @@ export class Sim {
     for (const s of this.slabs) {
       if (s.mass <= 0 || s.y > ROWS * CELL) continue;
       for (const p of s.broken ? splitSlab(s) : [s]) {
-        if (p.resting && this.slabBlocked(p, p.y + 1)) this.settle(p);
+        if (p.kin !== undefined) {
+          if (p.y >= p.kin) this.dock(p);
+          else next.push(p);
+        } else if (p.resting && this.slabBlocked(p, p.y + 1)) this.settle(p);
         else {
           p.resting = false;
           next.push(p);
@@ -1065,6 +1107,45 @@ export class Sim {
       }
     }
     this.slabs = next;
+  }
+
+  /** A descending wing clears the wreckage out of the slot it is headed for. */
+  private plough(s: Slab): void {
+    const w = this.world;
+    for (let li = 0; li < s.mat.length; li++) {
+      if (s.mat[li] === 0) continue;
+      const c = s.col + (li % s.w);
+      const r = Math.floor((s.y + ((li / s.w) | 0) * CELL + CELL - 1) / CELL);
+      if (r < 0 || r >= ROWS || !w.solidAt(c, r)) continue;
+      const i = r * COLS + c;
+      if (w.mat[i] === BOSSCORE) continue;
+      this.events.push({ t: 'break', x: cellX(c) + 4, y: w.cellY(r) + 4, mat: w.mat[i], dmg: Dmg.Crush });
+      w.remove(i);
+      this.collapse.request();
+    }
+  }
+
+  /** A wing reached its slot: it becomes part of the boss, and starts closing the door under the core. */
+  private dock(s: Slab): void {
+    const w = this.world;
+    const row0 = Math.round(s.y / CELL);
+    for (let li = 0; li < s.mat.length; li++) {
+      if (s.mat[li] === 0) continue;
+      const r = row0 + ((li / s.w) | 0);
+      if (r < 0 || r >= ROWS) continue;
+      const i = r * COLS + s.col + (li % s.w);
+      if (w.mat[i] === BOSSCORE) continue;
+      if (w.mat[i]) w.remove(i);
+      w.stamp(i, s.mat[li], s.hp[li]);
+    }
+    this.collapse.restart();
+    const b = this.boss;
+    const side = s.col < COLS / 2 ? -1 : 1;
+    this.events.push({ t: 'dock', x: cellX(s.col) + s.w * 4, y: this.world.toScreen(s.y + (s.h - 3) * CELL) });
+    if (b && !b.dying) {
+      b.door = { side, t: 0 };
+      b.exposeT = 0;
+    }
   }
 
   /** A falling Slab struck the grid: crush what it hit, send a shock up through the Slab. */

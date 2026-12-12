@@ -1,7 +1,7 @@
 import { CRACKS, FONT, PALETTE, PAL_CHARS } from '../data/sprites';
 import { BUTTONS, ICON, iconX, InputManager, METER, swapCards } from '../input/input';
 import { MUTATOR_NAMES } from '../sim/director';
-import { grabLeft, shutterOpen, turretLeft, ventLeft } from '../sim/enemies';
+import { exposeWindow, grabLeft, shutterOpen, turretLeft, ventLeft, wingInFlight } from '../sim/enemies';
 import { BIOMES } from '../sim/gen';
 import { Graft, GRAFT_DEFS, mendTarget, orbitBlades, QUIRKS, RARITIES, shipMods, SLOTS } from '../sim/grafts';
 import { BOSSCORE, CACHE, GRAB, MATERIALS, MIRROR, NEST, REACTOR, SHUTTER, TURRET, VENT } from '../sim/materials';
@@ -145,6 +145,24 @@ export class Renderer {
 
     // Slabs (they shudder while they hang).
     for (const s of sim.slabs) {
+      if (s.kin !== undefined) {
+        // Where the wing is headed: a blinking bracket around its slot, and arrows running down into it.
+        const x0 = s.col * CELL + WORLD_X0, y1 = Math.round(w.toScreen(s.kin + s.h * CELL)), y0 = y1 - 6 * CELL;
+        const yb = Math.round(w.toScreen(s.y + s.h * CELL));
+        g.fillStyle = (t >> 2) & 1 ? '#ffb347' : '#ff2e6c';
+        if (yb < y1 - 2) {
+          for (const [cx, cy] of [[x0, y0], [x0 + s.w * CELL - 1, y0], [x0, y1 - 1], [x0 + s.w * CELL - 1, y1 - 1]]) {
+            g.fillRect(cx === x0 ? cx : cx - 5, cy, 6, 1);
+            g.fillRect(cx, cy === y0 ? cy : cy - 5, 1, 6);
+          }
+          for (let ay = Math.max(yb + 4, 4) + ((t >> 1) % 12); ay < y1 - 6; ay += 12) {
+            const ax = x0 + s.w * 4;
+            g.fillRect(ax - 3, ay, 2, 1), g.fillRect(ax + 2, ay, 2, 1);
+            g.fillRect(ax - 2, ay + 1, 2, 1), g.fillRect(ax + 1, ay + 1, 2, 1);
+            g.fillRect(ax - 1, ay + 2, 3, 1);
+          }
+        }
+      }
       const jx = s.hang > 0 ? ((t >> 1) & 1) * 2 - 1 : 0;
       const bx = s.col * CELL + WORLD_X0 + jx, by = Math.round(w.toScreen(s.y));
       for (let li = 0; li < s.mat.length; li++) {
@@ -385,7 +403,25 @@ export class Renderer {
           g.fillRect(x, y + 7, 8, 1);
           g.fillRect(x, y, 1, 8);
           g.fillRect(x + 7, y, 1, 8);
-        } else if (pulse > 0.6) g.drawImage(this.atlas.tiles, 24, m * 8, 3, 3, x + 3, y + 3, 2, 2);
+        } else {
+          const b = sim.boss;
+          if (b && b.hurt > 0) {
+            // Flinch: the core whites out and its frame jumps.
+            g.fillStyle = b.hurt > 6 ? '#ffffff' : '#ff7aa8';
+            g.fillRect(x, y, 8, 8);
+            g.fillStyle = '#ff2e6c';
+            g.fillRect(x + 2 + (t & 1), y + 2 + ((t >> 1) & 1), 3, 3);
+          } else {
+            // Exposed: it throbs, faster the less it has left.
+            const frac = b && b.coreMax ? b.coreHp / b.coreMax : 1;
+            const beat = Math.sin(t * (0.2 + (1 - frac) * 0.4));
+            if (beat > 0.2) {
+              g.fillStyle = beat > 0.8 ? '#ffffff' : '#ff7aa8';
+              g.fillRect(x + 3, y + 3, 2, 2);
+              g.fillRect(x, y, 8, 1), g.fillRect(x, y + 7, 8, 1);
+            }
+          }
+        }
       } else if ((t + c * 5) % 40 < 5) {
         g.fillStyle = '#ffffff';
         g.fillRect(x + 1 + ((t >> 1) % 5), y + 1, 1, 1);
@@ -628,12 +664,33 @@ export class Renderer {
     if (b?.entered && !b.dying) {
       const y = 42;
       this.text(b.def.name, VIEW_W / 2, y, '#ff7aa8', 'center');
-      g.fillStyle = '#232a47';
-      g.fillRect(55, y + 7, 160, 5);
+      const jx = b.hurt > 0 ? ((t & 1) * 2 - 1) : 0;
+      g.fillStyle = b.hurt > 6 ? '#ffffff' : '#232a47';
+      g.fillRect(55 + jx, y + 7, 160, 5);
       const frac = b.coreMax ? b.coreHp / b.coreMax : 1;
-      g.fillStyle = b.gens > 0 ? '#2fa36b' : frac < 0.5 && (t >> 3) & 1 ? '#ffffff' : '#ff2e6c';
-      g.fillRect(56, y + 8, Math.round(158 * frac), 3);
-      if (b.gens > 0) this.text('SHIELDED - ' + b.gens + ' ' + b.def.shieldName + (b.gens > 1 ? 'S' : ''), VIEW_W / 2, y + 14, '#7df29a', 'center');
+      g.fillStyle = b.gens > 0 ? '#2fa36b' : b.hurt > 0 || (frac < 0.5 && (t >> 3) & 1) ? '#ffffff' : '#ff2e6c';
+      g.fillRect(56 + jx, y + 8, Math.round(158 * frac), 3);
+      // Quarter marks: each one crossed is a core break.
+      g.fillStyle = '#0b0d1a';
+      for (let k = 1; k < 4; k++) g.fillRect(56 + Math.round((158 * k) / 4), y + 8, 1, 3);
+      // Wings it still has in reserve.
+      for (let k = 0; k < b.reserve; k++) {
+        g.fillStyle = '#ffb347';
+        g.fillRect(219 + k * 5, y + 7, 3, 5);
+      }
+      const flying = wingInFlight(sim);
+      if (flying && (t >> 3) & 1) this.text('WING INBOUND', VIEW_W / 2, y + 14, '#ffb347', 'center');
+      else if (flying) {}
+      else if (b.gens > 0) this.text('SHIELDED - ' + b.gens + ' ' + b.def.shieldName + (b.gens > 1 ? 'S' : ''), VIEW_W / 2, y + 14, '#7df29a', 'center');
+      else if (b.locked) {
+        this.text('CORE EXPOSED', VIEW_W / 2, y + 14, (t >> 2) & 1 ? '#ffffff' : '#ff2e6c', 'center');
+        if (b.reserve > 0) {
+          // How long before the next wing is sent for.
+          const left = Math.max(0, 1 - b.exposeT / exposeWindow(sim));
+          g.fillStyle = '#ffb347';
+          g.fillRect(VIEW_W / 2 - 30, y + 24, Math.round(60 * left), 1);
+        }
+      }
     }
 
     // Demolition Site: integrity bar with the goal marked, and the clock.

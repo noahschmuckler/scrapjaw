@@ -181,6 +181,34 @@ export class Fx {
           this.flashColor = '#ff2e6c';
           this.addShake(5);
           break;
+        case 'coreHit': {
+          // The core screams: sparks hotter and wider the closer it is to death.
+          const hot = 1 - e.frac;
+          this.burst(e.x, e.y, 5 + Math.round(hot * 6), 2 + hot * 2, 16, ['#ffffff', '#ff7aa8', '#ff2e6c'], 1);
+          this.addShake(0.8 + hot);
+          break;
+        }
+        case 'coreBreak':
+          this.flash = Math.max(this.flash, 0.55);
+          this.flashColor = '#ffffff';
+          this.addShake(9);
+          this.hitstop = Math.max(this.hitstop, 7);
+          this.rings.push({ x: e.x, y: e.y, r: 4, max: 90, color: '#ff2e6c' });
+          this.rings.push({ x: e.x, y: e.y, r: 2, max: 50, color: '#ffffff' });
+          this.burst(e.x, e.y, 46, 4.5, 44, ['#ffffff', '#ff7aa8', '#ff2e6c', '#5ef2ff'], 2);
+          break;
+        case 'wing':
+          this.addShake(2.5);
+          break;
+        case 'dock':
+          this.addShake(7);
+          this.hitstop = Math.max(this.hitstop, 3);
+          this.rings.push({ x: e.x, y: e.y, r: 4, max: 40, color: '#ffb347' });
+          this.burst(e.x, e.y, 26, 3, 26, ['#c6cbd9', '#949db5', '#ffb347'], 2);
+          break;
+        case 'door':
+          this.burst(e.x, e.y, 3, 1.2, 10, ['#ffffff', '#ffb347']);
+          break;
         case 'bossDie':
           this.flash = 0.6;
           this.flashColor = '#ffffff';

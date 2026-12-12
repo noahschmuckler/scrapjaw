@@ -1,10 +1,10 @@
 import type { BossDef } from './gen';
-import { BIOMES, BOSSES, Chunk, genBoss, genFlow, genSite, genWreck, makeTitan } from './gen';
-import { makeElite } from './enemies';
+import { BIOMES, BOSS_TOP, BOSSES, Chunk, genBoss, genFlow, genSite, genWreck, makeTitan } from './gen';
+import { keelHp, makeElite } from './enemies';
 import { dropPickup, rollSite } from './grafts';
-import { BOSSCORE, BULKHEAD, MATERIALS, TURRET } from './materials';
+import { BOSSCORE, BULKHEAD, TURRET } from './materials';
 import type { Sim } from './sim';
-import { Debris, T } from './sim';
+import { Debris, newBoss, T } from './sim';
 import { COLS, TOP } from './world';
 
 interface Row {
@@ -70,7 +70,7 @@ export class Director {
     if (this.legType === 'boss') {
       this.curBoss = null;
       this.pushGap(T.run.bossGapRows);
-      this.pushChunk(genBoss(this.bossDef(sim)), true);
+      this.pushChunk(genBoss(this.bossDef(sim), BOSS_TOP), true);
       sim.events.push({ t: 'banner', text: this.bossDef(sim).titan ? 'TITAN' : 'WARNING', sub: this.bossDef(sim).name + ' INBOUND' });
     } else if (this.legType === 'site') {
       this.pushGap(T.run.siteGapRows);
@@ -150,14 +150,10 @@ export class Director {
       if (row?.mark && this.legType === 'boss') {
         const def = this.bossDef(sim);
         if (!sim.boss) {
-          sim.boss = {
-            def, bottomRow: -1, h: def.rows.length, entered: false, locked: false,
-            gens: 0, coreHp: 0, coreCells: 0, coreMax: 0, phase: 0, dying: 0, cacheGroup: 0,
-            firstKill: false, rerolled: false, waveT: 0, waveGap: 135, done: false, cx: 135, cy: 60,
-          };
+          sim.boss = newBoss(def, -1, false, sim.loop);
         }
         const hp = Math.min(255, Math.round(def.coreHp * Math.pow(def.hpPerThreat, sim.threat)));
-        const keel = Math.min(T.enemy.bulkheadMaxHp, Math.round(MATERIALS[BULKHEAD].hp * Math.pow(T.enemy.bulkheadPerThreat, sim.threat)));
+        const keel = keelHp(sim);
         for (let c = 0; c < COLS; c++) {
           if (w.mat[c] === BOSSCORE) w.hp[c] = hp;
           else if (w.mat[c] === BULKHEAD) w.hp[c] = keel;
@@ -171,7 +167,7 @@ export class Director {
       if (b) {
         b.bottomRow++;
         // Arena lock: once the whole boss is on screen the camera stops climbing.
-        if (b.entered && b.bottomRow - b.h + 1 >= TOP + 9 && !b.locked) {
+        if (b.entered && b.bottomRow - b.h + 1 >= BOSS_TOP && !b.locked) {
           b.locked = true;
           sim.events.push({ t: 'banner', text: b.def.name, sub: b.def.hint });
           // Rings of orbiters spin up around the core.

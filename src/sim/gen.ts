@@ -3,7 +3,7 @@ import bosses from '../data/bosses.json';
 import tuning from '../data/tuning.json';
 import { ARMOR, BULKHEAD, CACHE, FLESH, FUEL, GIRDER, GLASS, HULLBLOCK, ICE, MATERIALS, MIRROR, NEST, PIPE, PLATING, REACTOR, TURRET, VENT } from './materials';
 import { Rng } from './rng';
-import { CellSink, COLS, FLAG_ANCHOR } from './world';
+import { CellSink, COLS, FLAG_ANCHOR, TOP } from './world';
 
 export interface BossDef {
   id: string;
@@ -27,6 +27,10 @@ export interface BossDef {
   signatures?: string[];
   titan?: boolean;
   mods?: string[];
+  /** What a reinforcement wing carries: [shield thing (buried), attack point, attack point]. */
+  kit: string[];
+  /** What its wings and neck are skinned with (default plating). */
+  body?: string;
 }
 export interface BossPhase {
   gunPeriod: number;
@@ -721,6 +725,7 @@ export function makeTitan(rng: Rng, loop: number, sector: number): BossDef {
   if (mods.includes('SWARMING')) orbiters.push([44, 6, orbiters.length % 2 ? -1 : 1]);
   return {
     id: 'titan' + sector, name: mods.join(' ') + ' ' + a.half[0] + b.half[1], signature: '',
+    kit: [a.kit[0], b.kit[1], a.kit[2]], body: a.body,
     signatures: [a.signature, b.signature], titan: true, mods,
     legend, rows, hint: 'A TITAN - ' + a.name + ' WELDED TO ' + b.name,
     coreHp: Math.round(Math.max(a.coreHp, b.coreHp) * (mods.includes('ARMORED') ? 1.35 : 1.1)), hpPerThreat: a.hpPerThreat,
@@ -730,18 +735,31 @@ export function makeTitan(rng: Rng, loop: number, sector: number): BossDef {
   };
 }
 
-export function genBoss(def: BossDef): Chunk {
-  const chunk = new Chunk(def.rows.length);
+/** Grid row the top of a boss's hull sits at once the arena locks; its neck fills every row above that. */
+export const BOSS_TOP = TOP + 12;
+
+export function genBoss(def: BossDef, neck = 0): Chunk {
+  const chunk = new Chunk(neck + def.rows.length);
   const c0 = (COLS - def.rows[0].length) >> 1;
   def.rows.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) {
       const id = def.legend[row[c]];
       if (!id) continue;
       const m = MATERIALS.findIndex((x) => x.id === id);
-      chunk.set(c0 + c, r, m, id === 'bosscore' ? FLAG_ANCHOR : 0);
+      chunk.set(c0 + c, neck + r, m, id === 'bosscore' ? FLAG_ANCHOR : 0);
     }
   });
   if (def.titan) prune(chunk);
+  // The neck: the hull carries on up out of sight, so what is on screen is only the head of the thing.
+  const skin = MATERIALS.findIndex((x) => x.id === (def.body ?? 'plating'));
+  const mid = COLS >> 1;
+  for (let r = 0; r < neck; r++) {
+    const collar = r % 4 === 1;
+    for (let k = collar ? -6 : -4; k < (collar ? 6 : 4); k++) {
+      const edge = collar ? k === -6 || k === 5 : k === -4 || k === 3;
+      chunk.set(mid + k, r, k === -1 || k === 0 ? ARMOR : edge ? HULLBLOCK : skin);
+    }
+  }
   // A heavy keel: the leading (bottom) cells of every column are bulkhead, so the hull cannot be sliced in two in a second.
   const soft = [PLATING, HULLBLOCK, GLASS, GIRDER, FLESH];
   for (let c = 0; c < COLS; c++) {

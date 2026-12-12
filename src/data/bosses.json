@@ -48,7 +48,12 @@
    "HAUL",
    "MOTHER"
   ],
-  "shieldName": "GENERATOR"
+  "shieldName": "GENERATOR",
+  "kit": [
+   "shieldgen",
+   "bay",
+   "turret"
+  ]
  },
  {
   "id": "smelter",
@@ -100,7 +105,12 @@
    "SMELT",
    "EYE"
   ],
-  "shieldName": "GENERATOR"
+  "shieldName": "GENERATOR",
+  "kit": [
+   "shieldgen",
+   "turret",
+   "turret"
+  ]
  },
  {
   "id": "gantry",
@@ -155,7 +165,12 @@
    "GANT",
    "RY"
   ],
-  "shieldName": "GENERATOR"
+  "shieldName": "GENERATOR",
+  "kit": [
+   "shieldgen",
+   "fuel",
+   "turret"
+  ]
  },
  {
   "id": "broodhulk",
@@ -205,7 +220,13 @@
     "burstPeriod": 180,
     "burstCount": 10
    }
-  ]
+  ],
+  "kit": [
+   "nest",
+   "turret",
+   "turret"
+  ],
+  "body": "flesh"
  },
  {
   "id": "choirwheel",
@@ -264,6 +285,11 @@
     "burstPeriod": 140,
     "burstCount": 12
    }
+  ],
+  "kit": [
+   "shieldgen",
+   "mirror",
+   "turret"
   ]
  },
  {
@@ -316,6 +342,11 @@
     "burstPeriod": 140,
     "burstCount": 18
    }
+  ],
+  "kit": [
+   "shutter",
+   "reactor",
+   "turret"
   ]
  }
 ]

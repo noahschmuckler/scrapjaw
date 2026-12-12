@@ -146,5 +146,16 @@
   "heavygravity",
   "doublefuel",
   "sapperseason"
- ]
+ ],
+ "boss": {
+  "exposeFrames": 420,
+  "exposePerThreat": 30,
+  "exposeMin": 240,
+  "reserve": 3,
+  "reserveMax": 5,
+  "wingSpeed": 1,
+  "doorFrames": 6,
+  "breakBurst": 14,
+  "breakCells": 3
+ }
 }

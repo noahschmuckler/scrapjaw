@@ -1,9 +1,9 @@
 import data from '../data/enemies.json';
-import { BAY, BOSSCORE, GRAB, MATERIALS, NEST, SHIELDGEN, SHUTTER, TURRET, VENT } from './materials';
+import { ARMOR, BAY, BOSSCORE, BULKHEAD, GIRDER, GRAB, HULLBLOCK, MATERIALS, NEST, SHIELDGEN, SHUTTER, TURRET, VENT } from './materials';
 import { dropPickup, hazardHit, nearestGraft, onKill, orbitBlock, rollCache, SLOTS, yankGraft } from './grafts';
 import type { Sim } from './sim';
 import { Debris, T } from './sim';
-import { CELL, cellX, colOf, COLS, TOP, VIEW_H, VIEW_W } from './world';
+import { CELL, cellX, colOf, COLS, ROWS, TOP, VIEW_H, VIEW_W } from './world';
 
 export interface EnemyDef {
   id: string;
@@ -339,11 +339,138 @@ export function stepOccupants(sim: Sim): void {
   }
 }
 
+/** Bulkhead thickens with Threat, up to a cap. */
+export const keelHp = (sim: Sim): number =>
+  Math.min(T.enemy.bulkheadMaxHp, Math.round(MATERIALS[BULKHEAD].hp * Math.pow(T.enemy.bulkheadPerThreat, sim.threat)));
+
+/** Columns of the two wing slots (left, right), and of the centre block the core sits in. */
+const WING_W = 6, SLOT_L = 7, SLOT_R = 21, BLOCK_L = 13, BLOCK_R = 20;
+/** A wing's payload, outer edge on the left: a = the shield thing (buried), b and c = attack points on the leading edge. */
+const PAYLOAD = ['HHPPHH', 'HPPPPH', 'HPPPPA', 'HPaPPA', 'KPPPPK', 'KbPKcK'];
+
+/**
+ * Lower a reinforcement wing into the emptier side slot. It rides a boom that reaches up out of
+ * sight (cut the boom and the wing drops), and carries the boss's kit: something that re-shields
+ * the core, and two fresh attack points.
+ */
+export function launchWing(sim: Sim): void {
+  const b = sim.boss!;
+  const w = sim.world;
+  const left = (c0: number): number => {
+    let n = 0;
+    for (let r = b.coreRow - 2; r <= b.coreRow + 3; r++) for (let c = c0; c < c0 + WING_W; c++) if (w.solidAt(c, r)) n++;
+    return n;
+  };
+  const l = left(SLOT_L), r = left(SLOT_R);
+  const side = l < r ? -1 : r < l ? 1 : -b.side;
+  b.side = side;
+  b.reserve--;
+  b.rush = false;
+  const h = b.coreRow + 4;
+  const mat = new Uint8Array(WING_W * h), hp = new Uint8Array(WING_W * h);
+  const id = (name: string) => MATERIALS.findIndex((m) => m.id === name);
+  const skin = id(b.def.body ?? 'plating');
+  const keel = keelHp(sim);
+  let mass = 0;
+  const put = (c: number, row: number, m: number) => {
+    const li = row * WING_W + (side < 0 ? c : WING_W - 1 - c);
+    mat[li] = m;
+    hp[li] = m === BULKHEAD ? keel : MATERIALS[m].hp;
+    mass++;
+  };
+  for (let row = 0; row < h - PAYLOAD.length; row++) {
+    if (row % 4 === 2) for (let c = 1; c < 5; c++) put(c, row, HULLBLOCK);
+    else (put(2, row, GIRDER), put(3, row, GIRDER));
+  }
+  PAYLOAD.forEach((line, k) => {
+    for (let c = 0; c < WING_W; c++) {
+      const ch = line[c];
+      const m = ch === 'H' ? HULLBLOCK : ch === 'P' ? skin : ch === 'A' ? ARMOR : ch === 'K' ? BULKHEAD : id(b.def.kit[ch === 'a' ? 0 : ch === 'b' ? 1 : 2]);
+      put(c, h - PAYLOAD.length + k, m);
+    }
+  });
+  const col = side < 0 ? SLOT_L : SLOT_R;
+  sim.slabs.push({ col, y: -h * CELL, w: WING_W, h, mat, hp, vy: T.boss.wingSpeed, hang: 0, mass, broken: false, resting: false, kin: 0 });
+  sim.events.push({ t: 'wing', x: cellX(col) + WING_W * 4, side });
+}
+
+/** A ring of shots from the core. They start at the first clear spot along each ray, so the boss's own hull does not eat them. */
+function radial(sim: Sim, x: number, y: number, n: number, speed: number): void {
+  const rot = sim.rng.float() * Math.PI;
+  for (let k = 0; k < n; k++) {
+    const a = rot + (k / n) * Math.PI * 2;
+    const ux = Math.cos(a), uy = Math.sin(a);
+    for (let d = 10; d <= 74; d += 8) {
+      const px = x + ux * d, py = y + uy * d;
+      if (sim.world.solidAt(colOf(px), sim.world.rowOf(py))) continue;
+      if (py > 0) sim.addEnemyBullet(px, py, ux * speed, uy * speed);
+      break;
+    }
+  }
+}
+
+/** Frames the core stays open before the next wing is sent for. */
+export const exposeWindow = (sim: Sim): number => Math.max(T.boss.exposeMin, T.boss.exposeFrames - T.boss.exposePerThreat * sim.threat);
+export const wingInFlight = (sim: Sim): boolean => sim.slabs.some((s) => s.kin !== undefined);
+
+/** The exposure cycle: break the shield, hurt the core while it is open, then a new wing covers it again. */
+function stepReinforce(sim: Sim, b: NonNullable<Sim['boss']>): void {
+  const w = sim.world;
+  if (b.hurt > 0) b.hurt--;
+  if (b.coreRow < 0) {
+    for (let i = 0; i < w.mat.length; i++) {
+      if (w.mat[i] === BOSSCORE) {
+        b.coreRow = (i / COLS) | 0;
+        break;
+      }
+    }
+    if (b.coreRow < 0) return;
+  }
+  // Core breaks: every quarter of its hit points lost, it lashes out and calls for cover.
+  const q = b.coreMax ? Math.ceil((4 * b.coreHp) / b.coreMax) - 1 : 3;
+  if (b.coreCells && q < b.quarter) {
+    b.quarter = q;
+    b.rush = true;
+    radial(sim, b.cx, b.cy, T.boss.breakBurst, 1.3);
+    for (let k = 0; k < T.boss.breakCells; k++) sim.scatter(Debris.Cell, b.cx, b.cy + 12, 0, 3, 4);
+    const dx = sim.ship.x - b.cx, dy = sim.ship.y - b.cy, d = Math.hypot(dx, dy) || 1;
+    if (d < 70) (sim.ship.kx += (dx / d) * 3), (sim.ship.ky += (dy / d) * 3);
+    sim.events.push({ t: 'coreBreak', x: b.cx, y: b.cy, stage: 3 - q });
+  }
+  b.exposeT = b.gens === 0 ? b.exposeT + 1 : 0;
+  if (b.reserve > 0 && !b.door && (b.rush || b.exposeT >= exposeWindow(sim)) && !wingInFlight(sim)) launchWing(sim);
+
+  // The docked wing runs a bulkhead door across the channel under the core, a cell at a time.
+  const d = b.door;
+  if (!d) return;
+  if (++d.t > 300) b.door = null;
+  else if (d.t % T.boss.doorFrames === 0) {
+    let open = false;
+    const reach = sim.bodyHalf + 5;
+    scan: for (let k = 0; k <= BLOCK_R - BLOCK_L; k++) {
+      const c = d.side < 0 ? BLOCK_L + k : BLOCK_R - k;
+      for (const r of [b.coreRow + 3, b.coreRow + 2]) {
+        if (r >= ROWS || w.solidAt(c, r)) continue;
+        open = true;
+        const x = cellX(c) + 4, y = w.cellY(r) + 4;
+        if (Math.abs(sim.ship.x - x) < reach && Math.abs(sim.ship.y - y) < reach) continue; // it waits for the ship to move
+        w.stamp(r * COLS + c, BULKHEAD, keelHp(sim));
+        sim.collapse.request();
+        sim.events.push({ t: 'door', x, y });
+        break scan;
+      }
+    }
+    if (!open) b.door = null;
+  }
+}
+
 export function stepBoss(sim: Sim): void {
   const b = sim.boss;
   if (!b || !b.entered) return;
   if (!b.dying) {
-    const phase = b.gens > 0 ? 0 : b.coreHp > b.coreMax / 2 ? 1 : 2;
+    if (b.locked) stepReinforce(sim, b);
+    // It only ever escalates: a fresh wing re-shields the core but does not calm it down.
+    const phase = Math.max(b.phase, b.gens > 0 ? 0 : b.coreHp > b.coreMax / 2 ? 1 : 2);
     if (phase !== b.phase) {
       b.phase = phase;
       sim.events.push({ t: 'bossPhase', phase });
@@ -357,12 +484,7 @@ export function stepBoss(sim: Sim): void {
       sim.events.push({ t: 'wave' });
     }
     if (b.locked && p.burstPeriod && sim.frame % p.burstPeriod === 0) {
-      const n = p.burstCount ?? 8;
-      const rot = sim.rng.float() * Math.PI;
-      for (let k = 0; k < n; k++) {
-        const a = rot + (k / n) * Math.PI * 2;
-        sim.addEnemyBullet(b.cx, b.cy, Math.cos(a) * 1.2, Math.sin(a) * 1.2);
-      }
+      radial(sim, b.cx, b.cy, p.burstCount ?? 8, 1.2);
       sim.events.push({ t: 'enemyShoot', x: b.cx, y: b.cy });
     }
     if (b.coreCells === 0) {
@@ -375,6 +497,11 @@ export function stepBoss(sim: Sim): void {
       b.waveT = 0;
       sim.enemyBulletCount = 0;
       const w = sim.world;
+      // Whatever held it from above lets go too: the neck and the wing booms shear off out of sight.
+      for (let i = 0; i < COLS * 2; i++) if (w.mat[i]) w.remove(i);
+      for (const s of sim.slabs) delete s.kin;
+      b.door = null;
+      sim.collapse.request();
       const cells: number[] = [];
       for (let r = Math.max(0, b.bottomRow - b.h + 1); r <= b.bottomRow; r++) {
         for (let c = 0; c < COLS; c++) if (w.mat[r * COLS + c]) cells.push(r * COLS + c);

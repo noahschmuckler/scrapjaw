@@ -18,6 +18,8 @@ export interface Slab {
   broken: boolean;
   /** Came to rest this step; stamp back into the grid if still blocked. */
   resting: boolean;
+  /** A boss wing being lowered into place: the grid-space y it docks at. It ignores gravity until then. */
+  kin?: number;
 }
 
 /** Lift a set of world cells out of the grid into a Slab. */
@@ -90,6 +92,11 @@ export function splitSlab(s: Slab): Slab[] {
       col: s.col + c0, y: s.y + r0 * CELL, w, h, mat, hp,
       vy: s.vy, hang: s.hang, mass: members.length, broken: false, resting: s.resting,
     });
+  }
+  if (s.kin !== undefined && out.length) {
+    // The largest piece of a wing is still on its boom; the rest falls free.
+    const main = out.reduce((a, b) => (b.mass > a.mass ? b : a));
+    main.kin = main.y + (s.kin - s.y);
   }
   return out;
 }

@@ -209,6 +209,30 @@ export class Sfx {
         case 'bossPhase':
           [0, 0.18, 0.36].forEach((d) => this.tone('sawtooth', 440, 330, 0.14, 0.16, d));
           break;
+        case 'coreHit':
+          if (this.gate('coreHit', 0.09)) {
+            const f = 500 + (1 - e.frac) * 900;
+            this.tone('sawtooth', this.vary(f, 0.1), f * 0.6, 0.09, 0.12);
+            this.tone('square', f * 1.5, f * 1.2, 0.05, 0.05);
+          }
+          break;
+        case 'coreBreak':
+          this.hiss('lowpass', 2400, 80, 0.7, 0.8);
+          this.tone('sawtooth', 900 + e.stage * 150, 70, 0.7, 0.3);
+          this.tone('sine', 140, 36, 0.6, 0.8);
+          break;
+        case 'wing':
+          [0, 0.22, 0.44].forEach((d) => this.tone('square', 620, 470, 0.16, 0.1, d));
+          this.tone('sine', 60, 48, 1.2, 0.4);
+          break;
+        case 'dock':
+          this.tone('sine', 90, 30, 0.5, 0.9);
+          this.hiss('lowpass', 900, 100, 0.35, 0.6);
+          this.tone('square', 220, 110, 0.08, 0.12, 0.05);
+          break;
+        case 'door':
+          if (this.gate('door', 0.05)) this.tone('square', this.vary(300), 180, 0.04, 0.07);
+          break;
         case 'bossDie':
           this.hiss('lowpass', 3000, 60, 1.6, 1);
           this.tone('sine', 110, 24, 1.4, 1);
