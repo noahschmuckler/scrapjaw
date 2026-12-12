@@ -204,5 +204,13 @@
   "sparks": 3,
   "tonnage": 8,
   "mirror": true
+ },
+ {
+  "id": "bulkhead",
+  "hp": 18,
+  "scrap": 3,
+  "cells": 0,
+  "sparks": 0,
+  "tonnage": 14
  }
 ]

@@ -117,7 +117,10 @@
   "shutterPeriod": 300,
   "shutterOpen": 130,
   "regrowFrames": 360,
-  "eliteHp": 3
+  "eliteHp": 3,
+  "bulkheadPerThreat": 1.2,
+  "bulkheadDepth": 2,
+  "bulkheadMaxHp": 48
  },
  "rampage": {
   "frames": 480,

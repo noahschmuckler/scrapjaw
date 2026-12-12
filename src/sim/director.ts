@@ -2,7 +2,7 @@ import type { BossDef } from './gen';
 import { BIOMES, BOSSES, Chunk, genBoss, genFlow, genSite, genWreck, makeTitan } from './gen';
 import { makeElite } from './enemies';
 import { dropPickup, rollSite } from './grafts';
-import { BOSSCORE, TURRET } from './materials';
+import { BOSSCORE, BULKHEAD, MATERIALS, TURRET } from './materials';
 import type { Sim } from './sim';
 import { Debris, T } from './sim';
 import { COLS, TOP } from './world';
@@ -157,7 +157,11 @@ export class Director {
           };
         }
         const hp = Math.min(255, Math.round(def.coreHp * Math.pow(def.hpPerThreat, sim.threat)));
-        for (let c = 0; c < COLS; c++) if (w.mat[c] === BOSSCORE) w.hp[c] = hp;
+        const keel = Math.min(T.enemy.bulkheadMaxHp, Math.round(MATERIALS[BULKHEAD].hp * Math.pow(T.enemy.bulkheadPerThreat, sim.threat)));
+        for (let c = 0; c < COLS; c++) {
+          if (w.mat[c] === BOSSCORE) w.hp[c] = hp;
+          else if (w.mat[c] === BULKHEAD) w.hp[c] = keel;
+        }
         if (row.mark === 2) sim.boss.entered = true;
       } else if (row?.mark && this.legType === 'site') {
         if (!sim.site) sim.site = { bottomRow: -1, entered: false, locked: false, initial: 0, turrets0: 0, timer: T.run.siteFrames, integrity: 1, done: false };

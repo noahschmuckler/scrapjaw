@@ -1,6 +1,7 @@
 import biomes from '../data/biomes.json';
 import bosses from '../data/bosses.json';
-import { ARMOR, CACHE, FLESH, FUEL, GIRDER, GLASS, HULLBLOCK, ICE, MATERIALS, MIRROR, NEST, PIPE, PLATING, REACTOR, TURRET, VENT } from './materials';
+import tuning from '../data/tuning.json';
+import { ARMOR, BULKHEAD, CACHE, FLESH, FUEL, GIRDER, GLASS, HULLBLOCK, ICE, MATERIALS, MIRROR, NEST, PIPE, PLATING, REACTOR, TURRET, VENT } from './materials';
 import { Rng } from './rng';
 import { CellSink, COLS, FLAG_ANCHOR } from './world';
 
@@ -741,5 +742,16 @@ export function genBoss(def: BossDef): Chunk {
     }
   });
   if (def.titan) prune(chunk);
+  // A heavy keel: the leading (bottom) cells of every column are bulkhead, so the hull cannot be sliced in two in a second.
+  const soft = [PLATING, HULLBLOCK, GLASS, GIRDER, FLESH];
+  for (let c = 0; c < COLS; c++) {
+    let left = tuning.enemy.bulkheadDepth;
+    for (let r = chunk.h - 1; r >= 0 && left > 0; r--) {
+      const m = chunk.get(c, r);
+      if (!m) continue;
+      if (soft.includes(m)) chunk.set(c, r, BULKHEAD);
+      left--;
+    }
+  }
   return chunk;
 }

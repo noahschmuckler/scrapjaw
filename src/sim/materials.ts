@@ -49,3 +49,4 @@ export const FLESH = mat('flesh');
 export const NEST = mat('nest');
 export const SHUTTER = mat('shutter');
 export const MIRROR = mat('mirror');
+export const BULKHEAD = mat('bulkhead');

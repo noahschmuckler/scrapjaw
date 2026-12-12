@@ -6,7 +6,7 @@ import {
   ABOMINATION, addScrap, AFFIXES, attach, dropPickup, GRAFT_DEFS, graftCount, hazardHit, JUNK, makeGraft, mendTarget, PROTOTYPE, RARITIES,
   dropPool, orbitBlades, rollCache, rollGraft, shipMods, SLOTS, STANDARD, stress, TUNED, useRelic, wear,
 } from '../src/sim/grafts';
-import { ARMOR, BOSSCORE, CACHE, FLESH, FUEL, GIRDER, GLASS, GRAB, HULLBLOCK, ICE, MIRROR, NEST, PLATING, SHIELDGEN, SHUTTER, TURRET, VENT } from '../src/sim/materials';
+import { ARMOR, BOSSCORE, BULKHEAD, CACHE, FLESH, FUEL, GIRDER, GLASS, GRAB, HULLBLOCK, ICE, MIRROR, NEST, PLATING, SHIELDGEN, SHUTTER, TURRET, VENT } from '../src/sim/materials';
 import { Rng } from '../src/sim/rng';
 import { CORES, Debris, Dmg, Input, NO_INPUT, Sim, T } from '../src/sim/sim';
 import { COLS, FLAG_ANCHOR, ROWS, TOP, World } from '../src/sim/world';
@@ -1385,5 +1385,24 @@ describe('M3: mutators and Cores', () => {
       return n;
     };
     expect(shots(ram)).toBeLessThan(shots(maw));
+  });
+});
+
+describe('boss keel', () => {
+  it('the leading edge of every boss column is bulkhead or something harder, never plain plating', () => {
+    BOSSES.forEach((def) => {
+      const ch = genBoss(def);
+      let keel = 0;
+      for (let c = 0; c < COLS; c++) {
+        let r = ch.h - 1;
+        while (r >= 0 && !ch.get(c, r)) r--;
+        if (r < 0) continue;
+        const m = ch.get(c, r);
+        expect([PLATING, HULLBLOCK, GLASS, GIRDER, FLESH], def.id).not.toContain(m);
+        if (m === BULKHEAD) keel++;
+      }
+      // Counting the second layer too, the keel runs most of the hull's width.
+      expect(keel + ch.mat.filter((m) => m === BULKHEAD).length, def.id).toBeGreaterThan(16);
+    });
   });
 });
