@@ -285,7 +285,8 @@ export class Sfx {
           [147, 139, 131, 98].forEach((f, i) => this.tone('sawtooth', f, f, 0.35, 0.14, i * 0.16));
           break;
         case 'smash':
-          this.hiss('bandpass', 400, 2600, 0.12, 0.35, 1.5);
+          this.hiss('bandpass', 400, 2600, 0.12 + e.charge * 0.1, 0.35 + e.charge * 0.3, 1.5);
+          if (e.charge > 0.3) this.tone('sine', 160 - e.charge * 60, 50, 0.25, 0.3 + e.charge * 0.3);
           break;
         case 'ram':
           this.tone('sine', this.vary(150), 45, 0.18, 0.6);

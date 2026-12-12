@@ -50,8 +50,13 @@ export interface Input {
   my: number;
   fire: boolean;
   vacuum: boolean;
-  /** Edge-triggered: true only on the frame the button went down. */
+  /** Edge-triggered: true only on the frame the Smash is let go. */
   smash: boolean;
+  /** Aimed Smash direction; leave unset (or zero) to Smash where the ship is steering. */
+  smashX?: number;
+  smashY?: number;
+  /** How long Smash was held, 0-1: a full charge hits twice as hard, reaches further and swings wider. */
+  charge?: number;
   /** Edge-triggered graft slot press (0-5), or -1: sets Mend focus, or answers a swap prompt. */
   slot: number;
   /** Edge-triggered: decline a swap prompt. */
@@ -87,7 +92,7 @@ export type SimEvent =
   | { t: 'slabSpawn'; x: number; y: number; mass: number }
   | { t: 'slabImpact'; x: number; y: number; mass: number; speed: number }
   | { t: 'shoot'; heavy: boolean }
-  | { t: 'smash'; x: number; y: number }
+  | { t: 'smash'; x: number; y: number; charge: number }
   | { t: 'ram'; x: number; y: number; blocked: boolean; broke: number }
   | { t: 'pickup'; kind: Debris }
   | { t: 'rattle'; x: number; y: number }
@@ -203,6 +208,8 @@ export class Sim {
     kx: 0, ky: 0,
     fireCd: 0, smashCd: 0, smashMax: T.smash.cooldown,
     dashT: 0, dashX: 0, dashY: -1,
+    /** Charge of the Smash in progress, 0-1. */
+    dashCharge: 0,
     iframes: 0,
     vacuuming: false,
     /** Nose, Wing L, Wing R, Flank L, Flank R, Aft. */
@@ -406,15 +413,19 @@ export class Sim {
     this.unstick();
 
     if (input.smash && s.smashCd === 0) {
-      const len = Math.hypot(mx, my);
-      // OPEN: Smash goes where the stick points (straight up when idle), not only forward.
-      if (len > 0.3) (s.dashX = mx / len), (s.dashY = my / len);
+      // An aimed Smash goes where it was aimed; otherwise where the stick points (straight up when idle).
+      const ax = Math.round((input.smashX ?? 0) * 127) / 127, ay = Math.round((input.smashY ?? 0) * 127) / 127;
+      const al = Math.hypot(ax, ay), len = Math.hypot(mx, my);
+      if (al > 0.3) (s.dashX = ax / al), (s.dashY = ay / al);
+      else if (len > 0.3) (s.dashX = mx / len), (s.dashY = my / len);
       else (s.dashX = 0), (s.dashY = -1);
-      s.dashT = T.smash.dashFrames;
+      const charge = Math.round(Math.max(0, Math.min(1, input.charge ?? 0)) * 32) / 32;
+      s.dashCharge = charge;
+      s.dashT = T.smash.dashFrames + Math.round(charge * T.smash.chargeDashFrames);
       // Rampage: no Smash cooldown beyond the dash itself.
       s.smashCd = s.smashMax = this.rampage > 0 ? T.smash.dashFrames + 2 : Math.round(T.smash.cooldown * mods.smashCdMul * this.core.smashCdMul);
       onSmash(this);
-      this.events.push({ t: 'smash', x: s.x, y: s.y });
+      this.events.push({ t: 'smash', x: s.x, y: s.y, charge });
     }
 
     let vx: number, vy: number;
@@ -422,8 +433,10 @@ export class Sim {
       s.dashT--;
       vx = s.dashX * T.smash.dashSpeed;
       vy = s.dashY * T.smash.dashSpeed;
-      const res = this.ramRect(s.x + vx, s.y + vy, T.smash.ramHalf, mods.ramPower, s.dashX * 3, s.dashY * 3);
-      hurtEnemiesIn(this, s.x + vx, s.y + vy, T.smash.ramHalf + 2, mods.ramPower);
+      const power = Math.round(mods.ramPower * (1 + s.dashCharge * T.smash.chargePowerMul));
+      const half = T.smash.ramHalf + Math.round(s.dashCharge * T.smash.chargeHalf);
+      const res = this.ramRect(s.x + vx, s.y + vy, half, power, s.dashX * 3, s.dashY * 3);
+      hurtEnemiesIn(this, s.x + vx, s.y + vy, half + 2, power);
       // Only something squarely in the Core's path stops the dash; clipping armor with the edge of the swing does not.
       const stopped = res.blocked && this.shipBlocked(s.x + vx, s.y + vy);
       if (res.broke > 0 || stopped) {

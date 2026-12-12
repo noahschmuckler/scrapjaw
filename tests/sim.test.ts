@@ -1406,3 +1406,46 @@ describe('boss keel', () => {
     });
   });
 });
+
+describe('charged, aimed Smash', () => {
+  const wall = () => {
+    const sim = blankSim();
+    for (let c = 15; c < 19; c++) sim.world.set(c, R(40), ARMOR, FLAG_ANCHOR);
+    sim.ship.x = 135;
+    sim.ship.y = 345;
+    return sim;
+  };
+  const hp = (sim: Sim) => sim.world.hp[R(40) * COLS + 16];
+
+  it('a full charge breaks armor that a tap only dents', () => {
+    const tap = wall(), full = wall();
+    tap.step({ ...NO_INPUT, smash: true });
+    full.step({ ...NO_INPUT, smash: true, charge: 1 });
+    run(tap, 20);
+    run(full, 20);
+    // Armor has 12 hp: a tap leaves it standing, a full charge goes straight through.
+    expect(hp(tap)).toBeGreaterThan(0);
+    expect(hp(full)).toBe(0);
+  });
+
+  it('an aimed Smash goes where it is aimed, not where the ship is steering', () => {
+    const sim = blankSim();
+    const x0 = sim.ship.x, y0 = sim.ship.y;
+    sim.step({ ...NO_INPUT, mx: -1, smash: true, smashX: 1, smashY: 0 });
+    expect(sim.ship.dashX).toBe(1);
+    run(sim, 6);
+    expect(sim.ship.x).toBeGreaterThan(x0 + 20);
+    expect(sim.ship.y).toBe(y0);
+  });
+
+  it('a charged Smash travels further', () => {
+    const reach = (charge: number) => {
+      const sim = blankSim();
+      const y0 = sim.ship.y;
+      sim.step({ ...NO_INPUT, smash: true, charge });
+      run(sim, 30);
+      return y0 - sim.ship.y;
+    };
+    expect(reach(1)).toBeGreaterThan(reach(0) + 15);
+  });
+});

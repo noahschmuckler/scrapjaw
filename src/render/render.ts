@@ -246,6 +246,7 @@ export class Renderer {
       }
     }
 
+    this.aim = sim.ship.smashCd === 0 ? input.smashPreview : null;
     this.drawShip(sim, fx, t);
 
     // Enemy bullets: one hot hue, always on top.
@@ -523,6 +524,22 @@ export class Renderer {
       this.circle(cx, cy, 16 + (t % 6), '#5ef2ff');
     } else g.drawImage(s.dashT > 0 ? this.look[1] : this.look[0], x, y);
 
+    // Holding Smash: an arrow shows where it will go, and grows as it charges.
+    const aim = this.aim;
+    if (aim) {
+      const hot = aim.charge >= 1;
+      const reach = 16 + Math.round(aim.charge * 26);
+      for (let d = 12; d <= reach; d += 3) {
+        g.fillStyle = hot && (t >> 1) & 1 ? '#ffffff' : d > 26 ? '#ffb347' : '#f1e08a';
+        g.fillRect(Math.round(cx + aim.x * d) - 1, Math.round(cy + aim.y * d) - 1, 2, 2);
+      }
+      const hx = cx + aim.x * (reach + 3), hy = cy + aim.y * (reach + 3);
+      g.fillStyle = hot ? '#ffffff' : '#ffb347';
+      g.fillRect(Math.round(hx) - 2, Math.round(hy) - 2, 4, 4);
+      for (const sg of [-1, 1]) g.fillRect(Math.round(hx - aim.x * 4 + -aim.y * sg * 4) - 1, Math.round(hy - aim.y * 4 + aim.x * sg * 4) - 1, 2, 2);
+      if (aim.charge > 0) this.circle(cx, cy, 13 + Math.round(aim.charge * 5), hot ? ((t >> 1) & 1 ? '#ffffff' : '#ffb347') : '#e2622e');
+    }
+
     // Smash cooldown: a pip bar under the hull.
     if (s.smashCd > 0) {
       const wBar = Math.round(10 * (1 - s.smashCd / s.smashMax));
@@ -699,6 +716,7 @@ export class Renderer {
   }
 
   private relicReady = false;
+  private aim: { x: number; y: number; charge: number } | null = null;
 
   private drawControls(input: InputManager, muted: boolean, dbgOn: boolean, swapping: boolean): void {
     const g = this.ctx;
@@ -706,12 +724,14 @@ export class Renderer {
       if (b.touchOnly && !input.touchSeen) continue;
       if (b.id === 'relic' && !this.relicReady) continue;
       const on =
-        (b.id === 'vac' && input.vacuumHeld) || (b.id === 'auto' && input.autoFire) ||
+        (b.id === 'smash' && !!input.smashHold) || (b.id === 'vac' && input.vacuumHeld) || (b.id === 'auto' && input.autoFire) ||
         (b.id === 'snd' && !muted) || (b.id === 'dbg' && dbgOn);
       g.globalAlpha = b.touchOnly ? 0.45 : 0.8;
       if (b.touchOnly) {
         this.circle(b.x, b.y, b.r, on ? '#5ef2ff' : '#6b7694');
         if (on) this.circle(b.x, b.y, b.r - 3, '#2ab8e6');
+        // The Smash button fills as it charges.
+        if (b.id === 'smash' && input.smashCharge > 0) this.circle(b.x, b.y, Math.round((b.r - 4) * input.smashCharge), input.smashCharge >= 1 ? '#ffffff' : '#ffb347');
       } else {
         g.fillStyle = on ? '#343d5c' : '#151a30';
         g.fillRect(b.x - 10, b.y - 5, 20, 10);
@@ -729,9 +749,9 @@ export class Renderer {
     if (this.hintAlpha > 0 && !swapping) {
       g.globalAlpha = Math.max(0, this.hintAlpha);
       const lines = input.touchSeen
-        ? ['DRAG LEFT THUMB TO FLY', 'HOLD VAC: SCRAP MENDS YOUR GRAFTS', 'SMASH GOES WHERE YOU STEER', 'TAP THE CELLS METER WHEN IT GLOWS: RAMPAGE', 'TAP A GRAFT ICON TO MEND IT FIRST']
-        : ['WASD MOVE   J FIRE   K VACUUM   L SMASH', 'SPACE RAMPAGE (FULL METER)   E SPEND RELICS', '1-6 MEND FOCUS   R RESTART   F AUTOFIRE   H HANGAR'];
-      lines.forEach((l, i) => this.text(l, VIEW_W / 2, (input.touchSeen ? 330 : 446) + i * 8, '#6b7694', 'center'));
+        ? ['DRAG LEFT THUMB TO FLY', 'TAP SMASH: DASH WHERE YOU STEER', 'HOLD SMASH: DRAG TO AIM, LET GO TO HIT', 'HOLD LONGER TO HIT HARDER', 'HOLD VAC: SCRAP MENDS YOUR GRAFTS', 'TAP THE CELLS METER WHEN IT GLOWS: RAMPAGE', 'TAP A GRAFT ICON TO MEND IT FIRST']
+        : ['WASD MOVE   J FIRE   K VACUUM   L SMASH (HOLD TO CHARGE)', 'SPACE RAMPAGE (FULL METER)   E SPEND RELICS', '1-6 MEND FOCUS   R RESTART   F AUTOFIRE   H HANGAR'];
+      lines.forEach((l, i) => this.text(l, VIEW_W / 2, (input.touchSeen ? 316 : 446) + i * 8, '#6b7694', 'center'));
       g.globalAlpha = 1;
     }
   }

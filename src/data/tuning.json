@@ -14,7 +14,12 @@
   "dashFrames": 9,
   "dashSpeed": 5.5,
   "ramPower": 5,
-  "ramHalf": 7
+  "ramHalf": 7,
+  "chargeFrames": 40,
+  "chargeDelay": 8,
+  "chargePowerMul": 1.0,
+  "chargeDashFrames": 5,
+  "chargeHalf": 3
  },
  "vacuum": {
   "range": 56,

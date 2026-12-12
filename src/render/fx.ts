@@ -250,6 +250,12 @@ export class Fx {
           this.addShake(10);
           this.hitstop = Math.max(this.hitstop, 6);
           break;
+        case 'smash':
+          if (e.charge > 0.3) {
+            this.rings.push({ x: e.x, y: e.y, r: 6, max: 14 + e.charge * 22, color: '#ffb347' });
+            this.addShake(1 + e.charge * 3);
+          }
+          break;
         case 'regrow':
           this.spawn(e.x, e.y, 0, -0.3, 10, '#9a6cf0', 2);
           break;

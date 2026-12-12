@@ -1,4 +1,4 @@
-import { Input } from '../sim/sim';
+import { Input, T } from '../sim/sim';
 import { VIEW_H, VIEW_W } from '../sim/world';
 
 export interface Button {
@@ -12,8 +12,8 @@ export interface Button {
 }
 
 export const BUTTONS: Button[] = [
-  { id: 'vac', x: 234, y: 404, r: 24, label: 'VAC', touchOnly: true },
-  { id: 'smash', x: 194, y: 448, r: 21, label: 'SMASH', touchOnly: true },
+  { id: 'smash', x: 226, y: 410, r: 31, label: 'SMASH', touchOnly: true },
+  { id: 'vac', x: 180, y: 454, r: 17, label: 'VAC', touchOnly: true },
   { id: 'relic', x: 248, y: 352, r: 13, label: 'RELIC', touchOnly: true },
   { id: 'new', x: 14, y: 28, r: 10, label: 'NEW', touchOnly: false },
   { id: 'dbg', x: 38, y: 28, r: 10, label: 'DBG', touchOnly: false },
@@ -43,6 +43,13 @@ const STICK_RADIUS = 26;
 export class InputManager {
   private keys = new Set<string>();
   private smashQueued = false;
+  private smashAim = { x: 0, y: 0, charge: 0 };
+  /**
+   * Smash is held: tap to Smash where you are steering; hold and drag to aim, let go to Smash;
+   * the longer the hold, the harder the hit. id is the pointer, -1 for the keyboard, -2 for a gamepad.
+   */
+  smashHold: { id: number; ox: number; oy: number; x: number; y: number; t: number } | null = null;
+  private lastMove = { x: 0, y: 0 };
   private slotQueued = -1;
   private declineQueued = false;
   private rampageQueued = false;
@@ -78,7 +85,7 @@ export class InputManager {
         return;
       }
       this.keys.add(k);
-      if (k === 'l') this.smashQueued = true;
+      if (k === 'l') this.holdSmash(-1, 0, 0);
       else if (k === 'r') this.onRestart();
       else if (k === 'f') this.autoFire = !this.autoFire;
       else if (k === '`' || k === 'f3') this.onToggle('dbg');
@@ -90,9 +97,14 @@ export class InputManager {
       else if (k === 'e') this.relicQueued = true;
       if (k.startsWith('arrow') || k === ' ' || k === 'f3') e.preventDefault();
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      this.keys.delete(k);
+      if (k === 'l') this.releaseSmash(-1);
+    });
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.smashHold = null;
       this.stick = null;
       this.held.clear();
     });
@@ -143,7 +155,7 @@ export class InputManager {
       if (b.touchOnly && !this.touchSeen) continue;
       if (Math.hypot(p.x - b.x, p.y - b.y) > b.r + 5) continue;
       if (b.id === 'vac') this.held.set(e.pointerId, 'vac');
-      else if (b.id === 'smash') this.smashQueued = true;
+      else if (b.id === 'smash') this.holdSmash(e.pointerId, p.x, p.y);
       else if (b.id === 'relic') this.relicQueued = true;
       else if (b.id === 'new') this.onRestart();
       else if (b.id === 'auto') this.autoFire = !this.autoFire;
@@ -156,7 +168,45 @@ export class InputManager {
     }
   }
 
+  private holdSmash(id: number, x: number, y: number): void {
+    if (!this.smashHold) this.smashHold = { id, ox: x, oy: y, x: 0, y: 0, t: 0 };
+  }
+
+  /** 0-1: nothing for a quick tap, full after about two thirds of a second. */
+  get smashCharge(): number {
+    const h = this.smashHold;
+    return h ? Math.max(0, Math.min(1, (h.t - T.smash.chargeDelay) / T.smash.chargeFrames)) : 0;
+  }
+
+  private releaseSmash(id: number): void {
+    const h = this.smashHold;
+    if (!h || h.id !== id) return;
+    this.smashAim = { x: h.x, y: h.y, charge: this.smashCharge };
+    this.smashQueued = true;
+    this.smashHold = null;
+  }
+
+  /** Where a Smash let go right now would go, for the aiming arrow. */
+  get smashPreview(): { x: number; y: number; charge: number } | null {
+    const h = this.smashHold;
+    if (!h) return null;
+    const m = this.lastMove;
+    const aimed = Math.hypot(h.x, h.y) > 0.3 ? h : Math.hypot(m.x, m.y) > 0.3 ? m : { x: 0, y: -1 };
+    const len = Math.hypot(aimed.x, aimed.y);
+    return { x: aimed.x / len, y: aimed.y / len, charge: this.smashCharge };
+  }
+
   private move(e: PointerEvent): void {
+    const h = this.smashHold;
+    if (h && h.id === e.pointerId) {
+      // Dragging the Smash thumb aims it.
+      e.preventDefault();
+      const p = this.toView(e.clientX, e.clientY);
+      const dx = p.x - h.ox, dy = p.y - h.oy, d = Math.hypot(dx, dy);
+      if (d > 9) (h.x = dx / d), (h.y = dy / d);
+      else h.x = h.y = 0;
+      return;
+    }
     const s = this.stick;
     if (!s || s.id !== e.pointerId) return;
     e.preventDefault();
@@ -175,6 +225,7 @@ export class InputManager {
   }
 
   private up(e: PointerEvent): void {
+    this.releaseSmash(e.pointerId);
     if (this.stick?.id === e.pointerId) this.stick = null;
     this.held.delete(e.pointerId);
   }
@@ -220,7 +271,9 @@ export class InputManager {
       if (dx || dy) (mx = dx), (my = dy);
       fire = fire || !!pad.buttons[7]?.pressed || !!pad.buttons[0]?.pressed;
       vacuum = vacuum || !!pad.buttons[6]?.pressed;
-      if (this.padEdge(pad, 1)) this.smashQueued = true;
+      const wasB = this.padHeld[1];
+      if (this.padEdge(pad, 1)) this.holdSmash(-2, 0, 0);
+      else if (wasB && !pad.buttons[1]?.pressed) this.releaseSmash(-2);
       if (this.padEdge(pad, 9)) this.onRestart();
       if (this.padEdge(pad, 2)) this.declineQueued = true;
       if (this.padEdge(pad, 3)) this.rampageQueued = true;
@@ -237,8 +290,10 @@ export class InputManager {
       }
     }
 
+    this.lastMove = { x: mx, y: my };
+    if (this.smashHold) this.smashHold.t++;
     const out: Input = {
-      mx, my, fire, vacuum, smash: this.smashQueued, slot: this.slotQueued, decline: this.declineQueued,
+      mx, my, fire, vacuum, smash: this.smashQueued, smashX: this.smashAim.x, smashY: this.smashAim.y, charge: this.smashAim.charge, slot: this.slotQueued, decline: this.declineQueued,
       rampage: this.rampageQueued, relic: this.relicQueued,
     };
     this.rampageQueued = false;

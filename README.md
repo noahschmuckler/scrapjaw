@@ -24,7 +24,7 @@ Add `#seed-1234` to the URL to replay the same run.
 | Move | drag left thumb (floating stick) | WASD / arrows | left stick / d-pad |
 | Fire | auto-fire (AUTO toggles) | J (hold), F toggles auto | RT or A |
 | Vacuum | hold VAC | K (hold) | LT |
-| Smash | tap SMASH | L | B |
+| Smash | tap SMASH: dash where you steer. Hold and drag to aim, let go to hit. Hold longer to hit harder | L (hold to charge) | B (hold to charge) |
 | Mend focus / pick a graft to replace | tap its HUD icon / card | 1-6 | bumpers |
 | Keep mine (decline a swap) | tap KEEP MINE | X / Esc | X |
 | Rampage (meter full) | tap the glowing meter | Space | Y |
@@ -62,10 +62,11 @@ The structures still work as in M0: bullets cannot hurt armor, so cut legs with 
 - `src/sim/` deterministic 60Hz sim, no DOM. `sim.ts` (ship, bullets, blasts, debris, vacuum, Rampage), `world.ts` (scrolling cell window), `collapse.ts`, `slab.ts`, `gen.ts` (biome structures, Site, Wreck, boss prefabs), `grafts.ts` (wear, Stress, break, Husk, Mend, affixes, weapons and passives, Relics, rolls), `enemies.ts` (enemies, occupant cells, bosses), `director.ts` (sector sequence, Sites, waves, boss arena).
 - `src/data/` `materials.json`, `grafts.json` (grafts, rarities, affixes, quirks), `enemies.json`, `bosses.json`, `biomes.json`, `cores.json` (Cores and paints), `tuning.json` (every TUNE number, the mutator list), `sprites.ts`. A new graft that reuses an existing weapon or passive kind is a JSON entry plus a sprite.
 - `src/render/` Canvas 2D renderer, atlas builder, presentation-only effects. `src/audio/` procedural SFX. `src/input/` keyboard, touch, gamepad.
-- `tests/` 98 sim tests (the M3 ones cover regrowth, nests, shutters, mirrors, Sappers, orbiters, Elites, the three new signatures, Titans, mutators, density and Cores); the earlier ones: collapse, scrolling support for every biome's structures, Slabs, damage, vacuum, wear math and lifetimes, Stress, break / Husk, Mend, cache roll, affixes, every catalog graft, Rampage, Relics, Sites, all three bosses, determinism.
+- `tests/` 101 sim tests (the M3 ones cover regrowth, nests, shutters, mirrors, Sappers, orbiters, Elites, the three new signatures, Titans, mutators, density and Cores); the earlier ones: collapse, scrolling support for every biome's structures, Slabs, damage, vacuum, wear math and lifetimes, Stress, break / Husk, Mend, cache roll, affixes, every catalog graft, Rampage, Relics, Sites, all three bosses, determinism.
 
 ## Decisions made in M3 (flagged OPEN, easy to change)
 
+- **Smash charges.** A tap is the old Smash. Held past 0.13s it charges for 0.67s: up to double Ram power, a wider swing and a dash about half as long again. On touch, dragging the Smash thumb aims it; on keys and gamepad it goes where you steer. SMASH is now the big thumb button and VAC the small one.
 - **Bosses have a bulkhead keel.** The two leading (bottom) cells of every boss column are bulkhead: 18 hp, +20% per Threat up to 48, hurt by bullets. It stops a boss being sliced in half in a second (TUNE: `enemy.bulkhead*`, the `bulkhead` material).
 - **Titans are welded halves**, not a new procedural generator: left half of one boss, right half of another, aligned on the core, loose parts pruned. Attack timers take the faster of the two.
 - **Boss core hp stops growing around Threat 3** (a cell tops out at 255 hp); later Titans get harder through modifiers, Stress and enemy hp instead.
