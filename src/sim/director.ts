@@ -61,6 +61,21 @@ export class Director {
     return this.curBoss;
   }
 
+  /**
+   * Boss Lab: drop everything and go straight to one boss (0-5 = the six, 6 = a Titan) at a
+   * chosen Threat. The approach gap is skipped; the boss starts coming in at once.
+   */
+  bossTest(sim: Sim, boss: number, threat: number): void {
+    this.queue = [];
+    this.sequence = ['boss'];
+    this.leg = 0;
+    sim.sector = boss + 1;
+    sim.threat = threat;
+    sim.biome = boss % BIOMES.length;
+    this.startLeg(sim);
+    this.queue.splice(0, T.run.bossGapRows - 2);
+  }
+
   /** Begin leg `this.leg` of the sector. */
   private startLeg(sim: Sim): void {
     const biome = BIOMES[sim.biome];

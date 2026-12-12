@@ -4,8 +4,11 @@ import { clampView, InputManager } from './input/input';
 import { Fx } from './render/fx';
 import { BIOMES } from './sim/gen';
 import { drawHangar, Hangar, hangarRects, unlocked } from './render/hangar';
+import { drawLab, labRects, labTap, newLab } from './render/lab';
 import { DebugInfo, Records, Renderer } from './render/render';
-import { CORES, PAINTS, Sim } from './sim/sim';
+import { attach, makeGraft } from './sim/grafts';
+import { CORES, NO_INPUT, PAINTS, Sim } from './sim/sim';
+import { TOP } from './sim/world';
 import { VIEW_H, VIEW_W } from './sim/world';
 
 const STEP_MS = 1000 / 60;
@@ -24,11 +27,13 @@ let sim: Sim;
 // Lifetime records live in localStorage (best Altitude, best Tonnage, total Tonnage, boss kills).
 const SAVE_KEY = 'scrapjaw.v1';
 const records: Records = { bestAltitude: 0, bestTonnage: 0, totalTonnage: 0, bossKills: 0, seen: [] };
-const settings = { muted: false, music: true, autoFire: false, core: 'maw', paint: 'stock' };
+const lab = newLab();
+const settings = { muted: false, music: true, autoFire: false, core: 'maw', paint: 'stock', lab: { picks: lab.picks, rarity: lab.rarity, boss: lab.boss, threat: lab.threat } };
 try {
   const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
   Object.assign(records, raw.records ?? {});
   Object.assign(settings, raw.settings ?? {});
+  Object.assign(lab, settings.lab ?? {});
 } catch {
   // No storage here (private mode, sandboxed frame): play on without saves.
 }
@@ -59,6 +64,19 @@ let banked = { tonnage: 0, kills: 0 };
 /** An unlock waiting for a quiet moment to be announced. */
 let toast = '';
 function save(): void {
+  settings.lab = { picks: lab.picks, rarity: lab.rarity, boss: lab.boss, threat: lab.threat };
+  if (lab.running) {
+    // A lab fight is a test, not a run: keep the settings, leave the records alone.
+    settings.muted = sfx.muted;
+    settings.music = music.on;
+    settings.autoFire = input.autoFire;
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ records, settings }));
+    } catch {
+      // ignore
+    }
+    return;
+  }
   records.bestAltitude = Math.max(records.bestAltitude, Math.floor(sim.altitude / 8));
   records.bestTonnage = Math.max(records.bestTonnage, sim.tonnage);
   records.totalTonnage += sim.tonnage - banked.tonnage;
@@ -122,7 +140,28 @@ try {
 } catch {
   // not supported here
 }
+/** Lab fight bookkeeping: when the arena locked, graft breaks so far, and when to go back to the lab screen. */
+const fight = { start: 0, breaks: 0, end: 0 };
+const setLab = (open: boolean): void => {
+  lab.open = open;
+  input.panel = open ? labRects(lab) : null;
+};
+/** Start the lab's fight: a fresh ship with the chosen grafts, already on the boss's doorstep. */
+const startLab = (): void => {
+  save();
+  lab.running = true;
+  sim = new Sim(newSeed(), { core: settings.core, seen: [...records.seen] });
+  sim.ship.grafts.fill(null);
+  lab.picks.forEach((id, i) => id && attach(sim, i, makeGraft(id, lab.rarity, [], '', lab.threat)));
+  sim.director.bossTest(sim, lab.boss, lab.threat);
+  // Run the approach off-screen so the fight starts in a few seconds.
+  for (let k = 0; k < 4000 && !(sim.boss && sim.boss.bottomRow >= TOP + 8); k++) sim.step(NO_INPUT);
+  fight.start = fight.breaks = fight.end = 0;
+  begin();
+  fx.banner = { text: sim.boss?.def.name ?? 'BOSS', sub: 'BOSS LAB - THREAT ' + lab.threat, life: 120 };
+};
 const restart = (): void => {
+  if (lab.running) return startLab();
   save();
   sim = new Sim(newSeed(), { core: settings.core, seen: records.seen });
   begin();
@@ -140,7 +179,25 @@ input.onToggle = (id) => {
   else (sfx.muted = false), (music.on = true);
 };
 input.onPanel = (id) => {
-  // Keys: 1-3 pick a Core, 4-7 a paint, Enter launches, H or Esc goes back.
+  if (lab.open) {
+    const go = labTap(lab, id);
+    input.panel = labRects(lab);
+    if (go === 'fight') (setLab(false), startLab());
+    else if (go === 'back') {
+      setLab(false);
+      // Nothing to go back to after a finished lab fight: start an ordinary run.
+      if (lab.running && fight.end) ((lab.running = false), restart());
+    }
+    return;
+  }
+  // Keys: 1-3 pick a Core, 4-7 a paint, Enter launches, H or Esc goes back, B opens the Boss Lab.
+  if (id === 'key:b') id = 'lab';
+  if (id === 'lab') {
+    settings.core = hangar.core;
+    setHangar(false);
+    setLab(true);
+    return;
+  }
   if (id.startsWith('key:')) {
     const k = id.slice(4);
     if (k >= '1' && k <= '3') id = 'core:' + CORES[Number(k) - 1].id;
@@ -155,6 +212,7 @@ input.onPanel = (id) => {
     hangar.paint = settings.paint = what;
     renderer.setLook(sim.core.id, what);
   } else if (kind === 'launch') {
+    lab.running = false;
     settings.core = hangar.core;
     setHangar(false);
     restart();
@@ -170,6 +228,8 @@ sfx.muted = settings.muted;
 music.on = settings.music;
 if (settings.autoFire) input.autoFire = true;
 begin();
+// "#lab" in the URL opens straight into the Boss Lab.
+if (location.hash === '#lab') setLab(true);
 window.addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => document.hidden && save());
 
@@ -185,7 +245,7 @@ function frame(now: number): void {
 
   // Fixed 60Hz sim, decoupled from the display's refresh rate.
   let steps = 0;
-  if (hangar.open) acc = 0; // paused
+  if (hangar.open || lab.open) acc = 0; // paused
   while (acc >= STEP_MS && steps < 4) {
     acc -= STEP_MS;
     steps++;
@@ -201,6 +261,18 @@ function frame(now: number): void {
       fx.handle(sim.events, sim.ship.x, sim.ship.y, sim.ship.dashT > 0);
       sfx.handle(sim.events);
       if (input.touchSeen) buzz();
+      if (lab.running && !fight.end) {
+        const b = sim.boss;
+        if (b?.locked && !fight.start) fight.start = sim.frame;
+        for (const e of sim.events) {
+          if (e.t === 'graftBreak') fight.breaks++;
+          if (e.t === 'bossDie') {
+            const secs = Math.round((sim.frame - fight.start) / 60);
+            lab.result = `${b?.def.name ?? 'BOSS'} AT THREAT ${lab.threat}: WRECKED IN ${secs} SECONDS|RATTLES ${sim.rattles}   GRAFTS BROKEN ${fight.breaks}   GRAFTS LEFT ${sim.ship.grafts.filter(Boolean).length}`;
+            fight.end = sim.frame + 300;
+          }
+        }
+      } else if (lab.running && fight.end && sim.frame >= fight.end && !lab.open) setLab(true);
       // Bank progress every 10 seconds and at every boss kill.
       if (sim.frame % 600 === 0 || sim.events.some((e) => e.t === 'bossDie')) save();
     }
@@ -216,7 +288,13 @@ function frame(now: number): void {
   renderer.audioStatus = sfx.status;
   renderer.soundLabel = sfx.muted ? 'OFF' : music.on ? 'SND' : 'SFX';
   renderer.draw(sim, fx, input, dbg, sfx.muted);
-  if (hangar.open) drawHangar(renderer, hangar, records, sim.core.id, input.touchSeen, Math.floor(now / 16));
+  if (lab.running && !lab.open && fight.start && !fight.end) {
+    // The fight clock.
+    const s = Math.floor((sim.frame - fight.start) / 60);
+    renderer.text(`LAB ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, 4, 66, '#ff7aa8');
+  }
+  if (lab.open) drawLab(renderer, lab, input.touchSeen, Math.floor(now / 16));
+  else if (hangar.open) drawHangar(renderer, hangar, records, sim.core.id, input.touchSeen, Math.floor(now / 16));
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -63,6 +63,10 @@ The structures still work as in M0: bullets cannot hurt armor, so cut legs with 
 - `src/render/` Canvas 2D renderer, atlas builder, presentation-only effects. `src/audio/` procedural SFX. `src/input/` keyboard, touch, gamepad.
 - `tests/` 101 sim tests (the M3 ones cover regrowth, nests, shutters, mirrors, Sappers, orbiters, Elites, the three new signatures, Titans, mutators, density and Cores); the earlier ones: collapse, scrolling support for every biome's structures, Slabs, damage, vacuum, wear math and lifetimes, Stress, break / Husk, Mend, cache roll, affixes, every catalog graft, Rampage, Relics, Sites, all three bosses, determinism.
 
+## Boss Lab
+
+For balance testing. SHIP, then BOSS LAB (or `B` in the hangar, or `#lab` in the URL): pick a graft for each hardpoint, a quality for all of them, a boss (the six, or a Titan) and a Threat, then FIGHT. The approach is skipped, a clock runs from arena lock, and the result (seconds, Rattles, grafts broken and left) is shown back on the lab screen. NEW restarts the same fight. Nothing in the lab touches records or unlocks.
+
 ## M4 polish (first pass)
 
 - **Backdrop** (`src/render/backdrop.ts`): per biome, a dithered nebula and the dark shapes of far wrecks, in parallax, a few shades off the background colour so play-field things still read first. Near stars twinkle.

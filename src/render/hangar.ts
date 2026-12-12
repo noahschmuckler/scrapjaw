@@ -28,6 +28,7 @@ export function hangarRects(): Rect[] {
   PAINTS.forEach((p, k) => out.push({ id: 'paint:' + p.id, x: 15 + k * 62, y: 200, w: 54, h: 50 }));
   out.push({ id: 'launch', x: 24, y: 410, w: 106, h: 26 });
   out.push({ id: 'resume', x: 140, y: 410, w: 106, h: 26 });
+  out.push({ id: 'lab', x: 82, y: 452, w: 106, h: 20 });
   return out;
 }
 
@@ -90,6 +91,14 @@ export function drawHangar(r: Renderer, h: Hangar, rec: Records, flying: string,
       r.text(p.name, mid, b.y + 30, open ? '#ffffff' : '#6b7694', 'center');
       if (!open) wrap(p.unlock, 13).forEach((l, k) => r.text(l, mid, b.y + 37 + k * 6, '#ffb347', 'center'));
     } else {
+      if (kind === 'lab') {
+        g.fillStyle = '#ff2e6c';
+        g.fillRect(b.x, b.y, b.w, b.h);
+        g.fillStyle = '#151a30';
+        g.fillRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+        r.text(touch ? 'BOSS LAB' : 'BOSS LAB (B)', mid, b.y + 7, '#ff7aa8', 'center');
+        continue;
+      }
       g.fillStyle = kind === 'launch' ? '#ffb347' : '#4b5676';
       g.fillRect(b.x, b.y, b.w, b.h);
       g.fillStyle = '#151a30';
@@ -128,5 +137,5 @@ export function drawHangar(r: Renderer, h: Hangar, rec: Records, flying: string,
   });
   r.text('ONCE WORN, A SIGNATURE CAN TURN UP IN ANY DROP', VIEW_W / 2, y + 34, '#6b7694', 'center');
   if (h.core !== flying) r.text('A NEW CORE TAKES EFFECT ON THE NEXT RUN', VIEW_W / 2, 398, '#5ef2ff', 'center');
-  if (!touch) r.text('1-3 CORE   4-7 PAINT', VIEW_W / 2, 446, '#6b7694', 'center');
+  if (!touch) r.text('1-3 CORE   4-7 PAINT', VIEW_W / 2, 441, '#6b7694', 'center');
 }
