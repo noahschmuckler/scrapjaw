@@ -1096,6 +1096,25 @@ describe('Demolition Site', () => {
     return sim;
   }
 
+  it('still counts as wrecked if it is brought down before the camera locks', () => {
+    const sim = new Sim(3);
+    sim.ship.grafts.fill(null);
+    sim.director.sequence = ['site', 'flow'];
+    sim.director.leg = -1;
+    (sim.director as unknown as { nextLeg(s: Sim): void }).nextLeg(sim);
+    sim.ship.x = 8;
+    sim.ship.y = 470;
+    for (let k = 0; k < 4000 && !sim.site?.entered; k++) sim.step(NO_INPUT);
+    expect(sim.site!.locked).toBe(false);
+    for (let i = 0; i < sim.world.mat.length; i++) if (sim.world.mat[i]) sim.world.remove(i);
+    run(sim, 12);
+    expect(sim.sitesWon).toBe(1);
+    expect(sim.site).toBe(null);
+    const alt = sim.altitude;
+    run(sim, 120);
+    expect(sim.altitude).toBeGreaterThan(alt);
+  });
+
   it('locks the camera on the structure and counts it', () => {
     const sim = site();
     expect(sim.site!.locked).toBe(true);

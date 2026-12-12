@@ -119,6 +119,8 @@ export class Director {
       if (--this.waveT <= 0) this.wave(sim, 1);
     } else if (this.legType === 'site') {
       if (site?.locked && !site.done) this.stepSite(sim);
+      // Brought down before the camera ever locked on it (its supports were cut on the way in): that still counts.
+      else if (site?.entered && !site.locked && !site.done && sim.frame % 6 === 0 && this.siteCount(sim).cells === 0) this.winSite(sim);
       if (site?.done) {
         sim.site = null;
         this.nextLeg(sim);
@@ -212,6 +214,18 @@ export class Director {
     return { cells, turrets };
   }
 
+  private winSite(sim: Sim): void {
+    const s = sim.site!;
+    s.done = true;
+    s.integrity = 0;
+    sim.sitesWon++;
+    sim.tonnage += 1000 * sim.havoc;
+    sim.scatter(Debris.Relic, 135, 190, 0, 0, 1);
+    dropPickup(sim, 135, 220, rollSite(sim), T.graft.pickupFrames);
+    sim.events.push({ t: 'site', won: true });
+    sim.events.push({ t: 'banner', text: 'SITE WRECKED', sub: 'RELIC AND GRAFT RECOVERED' });
+  }
+
   private stepSite(sim: Sim): void {
     const s = sim.site!;
     if (--this.waveT <= 0) this.wave(sim, T.run.siteWaveMul);
@@ -220,13 +234,7 @@ export class Director {
       s.integrity = n.cells / Math.max(1, s.initial);
       // Wrecked: under the integrity goal, or every occupant dug out and destroyed.
       if (s.integrity <= T.run.siteGoal || (s.turrets0 > 0 && n.turrets === 0)) {
-        s.done = true;
-        sim.sitesWon++;
-        sim.tonnage += 1000 * sim.havoc;
-        sim.scatter(Debris.Relic, 135, 190, 0, 0, 1);
-        dropPickup(sim, 135, 220, rollSite(sim), T.graft.pickupFrames);
-        sim.events.push({ t: 'site', won: true });
-        sim.events.push({ t: 'banner', text: 'SITE WRECKED', sub: 'RELIC AND GRAFT RECOVERED' });
+        this.winSite(sim);
         return;
       }
     }
