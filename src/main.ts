@@ -113,6 +113,15 @@ input.onGesture = () => {
   const a = sfx.graph;
   if (a) music.attach(a.ctx, a.out, a.noise);
 };
+// iOS only lets audio start from the *end* of a touch (touchend / click), not the start of one, so listen for those too.
+for (const ev of ['pointerup', 'touchend', 'click']) window.addEventListener(ev, () => input.onGesture(), { passive: true });
+// And on iOS the ringer switch silences web audio unless the page says it is playing media.
+try {
+  const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = 'playback';
+} catch {
+  // not supported here
+}
 const restart = (): void => {
   save();
   sim = new Sim(newSeed(), { core: settings.core, seen: records.seen });
