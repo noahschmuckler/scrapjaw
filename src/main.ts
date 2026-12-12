@@ -213,6 +213,7 @@ function frame(now: number): void {
   }
 
   music.update({ havoc: sim.havoc, rampage: sim.rampage > 0, boss: !!sim.boss?.locked && !sim.boss.dying, biome: sim.biome, quiet: hangar.open }, sfx.muted);
+  renderer.audioStatus = sfx.status;
   renderer.soundLabel = sfx.muted ? 'OFF' : music.on ? 'SND' : 'SFX';
   renderer.draw(sim, fx, input, dbg, sfx.muted);
   if (hangar.open) drawHangar(renderer, hangar, records, sim.core.id, input.touchSeen, Math.floor(now / 16));

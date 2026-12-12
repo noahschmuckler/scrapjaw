@@ -53,6 +53,7 @@ export class Renderer {
   records: Records | null = null;
   /** What the sound button reads: SND (all), SFX (no music) or OFF. */
   soundLabel = 'SND';
+  audioStatus = '';
   private tick = 0;
   private hintAlpha = 1;
   private lastShifts = -1;
@@ -848,6 +849,7 @@ export class Renderer {
       `CELLS ${sim.world.solidCount}/8000`,
       `DEBRIS ${sim.debrisCount}/${T.budgets.maxDebris}`,
       `SLABS ${sim.slabs.length}  COLLAPSE Q ${sim.collapse.pending}`,
+      `AUDIO ${this.audioStatus}`,
       `ENEMIES ${sim.enemies.length}  SHOTS ${sim.enemyBulletCount}`,
       `FRAME ${d.frameMs.toFixed(1)}MS  SIM ${d.simMs.toFixed(2)}MS`,
       `PARTICLES ${fx.count}  RATTLES ${sim.rattles}`,

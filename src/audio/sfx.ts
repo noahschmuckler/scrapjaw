@@ -34,10 +34,44 @@ export class Sfx {
         const d = this.noise.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state !== 'running') void this.ctx.resume();
+      this.keepAwake();
     } catch {
       this.ctx = null; // audio is a nicety; never let it break the game
     }
+  }
+
+  private silent: HTMLAudioElement | null = null;
+  /**
+   * iOS routes web audio through the ringer channel, so Silent Mode mutes the game. A media
+   * element that is playing (even pure silence) moves the page to the media channel instead.
+   */
+  private keepAwake(): void {
+    try {
+      if (!this.silent) {
+        // One second of 8-bit silence as a WAV.
+        const n = 8000, b = new Uint8Array(44 + n);
+        const v = new DataView(b.buffer);
+        const str = (o: number, s: string) => [...s].forEach((ch, k) => (b[o + k] = ch.charCodeAt(0)));
+        str(0, 'RIFF'), v.setUint32(4, 36 + n, true), str(8, 'WAVEfmt '), v.setUint32(16, 16, true), v.setUint16(20, 1, true), v.setUint16(22, 1, true);
+        v.setUint32(24, 8000, true), v.setUint32(28, 8000, true), v.setUint16(32, 1, true), v.setUint16(34, 8, true), str(36, 'data'), v.setUint32(40, n, true);
+        b.fill(128, 44);
+        let bin = '';
+        for (let k = 0; k < b.length; k++) bin += String.fromCharCode(b[k]);
+        const a = new Audio('data:audio/wav;base64,' + btoa(bin));
+        a.loop = true;
+        a.setAttribute('playsinline', '');
+        this.silent = a;
+      }
+      if (this.silent.paused) void this.silent.play().catch(() => {});
+    } catch {
+      // a nicety
+    }
+  }
+
+  /** For the debug overlay: is the audio actually running? */
+  get status(): string {
+    return (this.ctx ? this.ctx.state : 'none') + (this.silent ? (this.silent.paused ? ' media-paused' : ' media-on') : ' no-media');
   }
 
   /** The shared audio graph, once unlocked (the music plays through it too). */
