@@ -1,7 +1,6 @@
 {
  "ship": {
   "speed": 2.0,
-  "vacuumSlow": 0.75,
   "bodyHalf": 5,
   "fireInterval": 6,
   "bulletSpeed": 6,
@@ -23,7 +22,6 @@
  },
  "vacuum": {
   "range": 56,
-  "coneHalfAngleDeg": 30,
   "passiveRadius": 14,
   "collectRadius": 5,
   "debrisLife": 360

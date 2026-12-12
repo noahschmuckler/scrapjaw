@@ -8,12 +8,12 @@ import { graftCount } from '../src/sim/grafts';
 import { Input, Sim } from '../src/sim/sim';
 import { COLS, VIEW_W } from '../src/sim/world';
 
-/** Dodge shots, sit under whatever can be shot, vacuum everything, Smash upward when ready. */
+/** Dodge shots, sit under whatever can be shot, Smash upward when ready. */
 export function bot(sim: Sim): Input {
   const s = sim.ship;
   const w = sim.world;
   const input: Input = {
-    mx: 0, my: 0, fire: true, vacuum: true, smash: false, slot: -1, decline: false,
+    mx: 0, my: 0, fire: true, smash: false, slot: -1, decline: false,
     rampage: sim.meter >= 100 && sim.rampage === 0, relic: sim.relics >= 3 && sim.frame % 60 === 0,
   };
   if (sim.swap) {

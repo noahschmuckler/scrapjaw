@@ -2,7 +2,7 @@ import { Input, T } from '../sim/sim';
 import { VIEW_H, VIEW_W } from '../sim/world';
 
 export interface Button {
-  id: 'vac' | 'smash' | 'auto' | 'new' | 'dbg' | 'snd' | 'relic' | 'ship';
+  id: 'smash' | 'auto' | 'new' | 'dbg' | 'snd' | 'relic' | 'ship';
   x: number;
   y: number;
   r: number;
@@ -13,7 +13,6 @@ export interface Button {
 
 export const BUTTONS: Button[] = [
   { id: 'smash', x: 226, y: 410, r: 31, label: 'SMASH', touchOnly: true },
-  { id: 'vac', x: 180, y: 454, r: 17, label: 'VAC', touchOnly: true },
   { id: 'relic', x: 248, y: 352, r: 13, label: 'RELIC', touchOnly: true },
   { id: 'new', x: 14, y: 28, r: 10, label: 'NEW', touchOnly: false },
   { id: 'dbg', x: 38, y: 28, r: 10, label: 'DBG', touchOnly: false },
@@ -154,8 +153,7 @@ export class InputManager {
     for (const b of BUTTONS) {
       if (b.touchOnly && !this.touchSeen) continue;
       if (Math.hypot(p.x - b.x, p.y - b.y) > b.r + 5) continue;
-      if (b.id === 'vac') this.held.set(e.pointerId, 'vac');
-      else if (b.id === 'smash') this.holdSmash(e.pointerId, p.x, p.y);
+      if (b.id === 'smash') this.holdSmash(e.pointerId, p.x, p.y);
       else if (b.id === 'relic') this.relicQueued = true;
       else if (b.id === 'new') this.onRestart();
       else if (b.id === 'auto') this.autoFire = !this.autoFire;
@@ -230,10 +228,6 @@ export class InputManager {
     this.held.delete(e.pointerId);
   }
 
-  get vacuumHeld(): boolean {
-    for (const v of this.held.values()) if (v === 'vac') return true;
-    return false;
-  }
 
   /** True on the frame a gamepad button goes down. */
   private padEdge(pad: Gamepad, i: number): boolean {
@@ -250,7 +244,6 @@ export class InputManager {
     let my = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
     if (mx && my) (mx *= Math.SQRT1_2), (my *= Math.SQRT1_2);
     let fire = k.has('j') || this.autoFire;
-    let vacuum = k.has('k') || this.vacuumHeld;
 
     if (this.stick) {
       const d = Math.hypot(this.stick.x, this.stick.y);
@@ -270,7 +263,6 @@ export class InputManager {
       const dy = (pad.buttons[13]?.pressed ? 1 : 0) - (pad.buttons[12]?.pressed ? 1 : 0);
       if (dx || dy) (mx = dx), (my = dy);
       fire = fire || !!pad.buttons[7]?.pressed || !!pad.buttons[0]?.pressed;
-      vacuum = vacuum || !!pad.buttons[6]?.pressed;
       const wasB = this.padHeld[1];
       if (this.padEdge(pad, 1)) this.holdSmash(-2, 0, 0);
       else if (wasB && !pad.buttons[1]?.pressed) this.releaseSmash(-2);
@@ -293,7 +285,7 @@ export class InputManager {
     this.lastMove = { x: mx, y: my };
     if (this.smashHold) this.smashHold.t++;
     const out: Input = {
-      mx, my, fire, vacuum, smash: this.smashQueued, smashX: this.smashAim.x, smashY: this.smashAim.y, charge: this.smashAim.charge, slot: this.slotQueued, decline: this.declineQueued,
+      mx, my, fire, smash: this.smashQueued, smashX: this.smashAim.x, smashY: this.smashAim.y, charge: this.smashAim.charge, slot: this.slotQueued, decline: this.declineQueued,
       rampage: this.rampageQueued, relic: this.relicQueued,
     };
     this.rampageQueued = false;

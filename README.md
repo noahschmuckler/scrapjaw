@@ -23,7 +23,6 @@ Add `#seed-1234` to the URL to replay the same run.
 | --- | --- | --- | --- |
 | Move | drag left thumb (floating stick) | WASD / arrows | left stick / d-pad |
 | Fire | auto-fire (AUTO toggles) | J (hold), F toggles auto | RT or A |
-| Vacuum | hold VAC | K (hold) | LT |
 | Smash | tap SMASH: dash where you steer. Hold and drag to aim, let go to hit. Hold longer to hit harder | L (hold to charge) | B (hold to charge) |
 | Mend focus / pick a graft to replace | tap its HUD icon / card | 1-6 | bumpers |
 | Keep mine (decline a swap) | tap KEEP MINE | X / Esc | X |
@@ -39,7 +38,7 @@ Add `#seed-1234` to the URL to replay the same run.
 The camera climbs. A sector is Flow, Flow, Site, Flow, Wreck, Flow, Site, Boss; then the next sector starts in the next biome with Threat one higher.
 
 - **Biomes.** Orbital Slums (glass, easy collapse), Foundry Ring (fuel pipelines that chain until a valve, fuel tanks, dripping slag vents), Frozen Hulks (brittle ice that cracks its neighbours when it shatters), Hive Derelict (flesh that grows back beside living flesh; nests that hatch mites), Cathedral Station (vaults, wheel windows and mirrors that bounce bullets back), Reactor Graveyard (reactor casings everywhere: huge chain blasts).
-- **Grafts** bolt onto six slots (Nose, Wing x2, Flank x2, Aft). Weapons wear as they fire, passives over time, and a hit puts Stress on a graft instead of taking a life. At zero a graft pops off as a Husk: fly over it within 8 seconds to bolt it back on at 25%, or vacuum it for Scrap. A full slot slows time to 20% and asks which graft to replace.
+- **Grafts** bolt onto six slots (Nose, Wing x2, Flank x2, Aft). Weapons wear as they fire, passives over time, and a hit puts Stress on a graft instead of taking a life. At zero a graft pops off as a Husk: fly over it within 8 seconds to bolt it back on at 25%. If you have filled its slot in the meantime, it is cashed in for Scrap instead. A full slot slows time to 20% and asks which graft to replace.
 - **Rarity and affixes.** Junk, Standard, Tuned, Prototype (two affixes plus one quirk) and Abomination (boss signatures). Affixes are trade-offs: Overtuned, Reinforced, Hot-wired, Greasy, Hungry, Volatile, Salvage-grade, Heavy.
 - **Mend.** Every 20 Scrap vacuumed restores 12 durability to the Mend-focus graft (the most worn one unless you pick another).
 - **Rampage.** Cells fill the meter. Trigger it for 8 seconds of a 1.5x Core, no wear, x1.5 damage, no Smash cooldown, plowing through any cell with 3 hp or less, double vacuum range; it ends in a shockwave that cracks every cell on screen.
@@ -66,7 +65,8 @@ The structures still work as in M0: bullets cannot hurt armor, so cut legs with 
 
 ## Decisions made in M3 (flagged OPEN, easy to change)
 
-- **Smash charges.** A tap is the old Smash. Held past 0.13s it charges for 0.67s: up to double Ram power, a wider swing and a dash about half as long again. On touch, dragging the Smash thumb aims it; on keys and gamepad it goes where you steer. SMASH is now the big thumb button and VAC the small one.
+- **Pickup is automatic.** There is no vacuum button: debris within vacuum range (56 px, more with a Magnet Coil, a Rampage or by Core) drifts in from any side, with no speed penalty. Husks are not pulled in: you still have to fly after a broken graft. The Maw Core's edge is that the other two Cores reach less far.
+- **Smash charges.** A tap is the old Smash. Held past 0.13s it charges for 0.67s: up to double Ram power, a wider swing and a dash about half as long again. On touch, dragging the Smash thumb aims it; on keys and gamepad it goes where you steer. SMASH is the big thumb button.
 - **Bosses have a bulkhead keel.** The two leading (bottom) cells of every boss column are bulkhead: 18 hp, +20% per Threat up to 48, hurt by bullets. It stops a boss being sliced in half in a second (TUNE: `enemy.bulkhead*`, the `bulkhead` material).
 - **Titans are welded halves**, not a new procedural generator: left half of one boss, right half of another, aligned on the core, loose parts pruned. Attack timers take the faster of the two.
 - **Boss core hp stops growing around Threat 3** (a cell tops out at 255 hp); later Titans get harder through modifiers, Stress and enemy hp instead.

@@ -580,31 +580,26 @@ export function useRelic(sim: Sim): boolean {
 
 export function stepHusks(sim: Sim, dy: number): void {
   const s = sim.ship;
-  const range = T.vacuum.range * shipMods(sim).vacRange;
-  const cone = Math.cos((T.vacuum.coneHalfAngleDeg * Math.PI) / 180);
+  // Husks are not vacuumed: a broken graft tumbles away and has to be flown after.
   for (let i = sim.husks.length - 1; i >= 0; i--) {
     const h = sim.husks[i];
     h.vx *= 0.96;
     h.vy *= 0.96;
     const ex = s.x - h.x, ey = s.y - h.y;
     const d = Math.hypot(ex, ey) || 1;
-    if (s.vacuuming && d < range && ey / d >= cone) {
-      h.vx += (ex / d) * 0.25;
-      h.vy += (ey / d) * 0.25;
-    }
     h.x += h.vx;
     h.y += h.vy + dy * 0.5;
     let gone = --h.life <= 0 || h.y > 500;
     if (!gone && d < 11) {
-      if (s.vacuuming) {
-        // Cash it in.
+      if (s.grafts[h.slot]) {
+        // Its slot has been filled since: cash it in.
         const n = Math.round(h.graft.affixes.reduce((v, a) => v * (a.huskScrapMul ?? 1), RARITIES[h.graft.rarity].huskScrap));
         addScrap(sim, n);
         sim.tonnage += n * sim.havoc;
         sim.events.push({ t: 'pickup', kind: Debris.Scrap });
         sim.events.push({ t: 'huskScrap', x: h.x, y: h.y });
         gone = true;
-      } else if (!s.grafts[h.slot]) {
+      } else {
         // Jury-rig it back on.
         h.graft.dur = Math.max(h.graft.dur, Math.round(h.graft.max * T.graft.reattachFraction));
         attach(sim, h.slot, h.graft);

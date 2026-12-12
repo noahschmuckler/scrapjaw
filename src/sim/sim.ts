@@ -49,7 +49,6 @@ export interface Input {
   mx: number;
   my: number;
   fire: boolean;
-  vacuum: boolean;
   /** Edge-triggered: true only on the frame the Smash is let go. */
   smash: boolean;
   /** Aimed Smash direction; leave unset (or zero) to Smash where the ship is steering. */
@@ -67,7 +66,7 @@ export interface Input {
   relic: boolean;
 }
 
-export const NO_INPUT: Input = { mx: 0, my: 0, fire: false, vacuum: false, smash: false, slot: -1, decline: false, rampage: false, relic: false };
+export const NO_INPUT: Input = { mx: 0, my: 0, fire: false, smash: false, slot: -1, decline: false, rampage: false, relic: false };
 
 export const enum Dmg {
   Bullet,
@@ -176,7 +175,6 @@ export interface SiteState {
 const MAX_BULLETS = 384;
 const MAX_ENEMY_BULLETS = 256;
 const MAX_DEBRIS = T.budgets.maxDebris;
-const CONE_COS = Math.cos((T.vacuum.coneHalfAngleDeg * Math.PI) / 180);
 const HIT_NONE = 0, HIT_DAMAGED = 1, HIT_DESTROYED = 2, HIT_IMMUNE = 3;
 
 interface Blast {
@@ -211,7 +209,6 @@ export class Sim {
     /** Charge of the Smash in progress, 0-1. */
     dashCharge: 0,
     iframes: 0,
-    vacuuming: false,
     /** Nose, Wing L, Wing R, Flank L, Flank R, Aft. */
     grafts: [null, null, null, null, null, null] as (Graft | null)[],
     /** Slot the player asked repairs to go to, or -1 for "whatever is worst". */
@@ -407,7 +404,6 @@ export class Sim {
     if (s.iframes > 0) s.iframes--;
     if (s.fireCd > 0) s.fireCd--;
     if (s.smashCd > 0) s.smashCd--;
-    s.vacuuming = input.vacuum && s.dashT === 0;
     const mods = shipMods(this);
 
     this.unstick();
@@ -449,7 +445,7 @@ export class Sim {
         vx = vy = 0;
       }
     } else {
-      const speed = T.ship.speed * mods.speed * (s.vacuuming ? T.ship.vacuumSlow : 1);
+      const speed = T.ship.speed * mods.speed;
       vx = mx * speed + s.kx;
       vy = my * speed + s.ky;
     }
@@ -1171,8 +1167,8 @@ export class Sim {
           vx *= 0.5;
           vy *= 0.5;
         }
-      } else if (s.vacuuming && d < range && ey / d >= CONE_COS) {
-        // In the forward cone: pull harder the closer it gets.
+      } else if (d < range && s.dashT === 0) {
+        // The vacuum is always on: anything in range drifts in, faster the closer it gets.
         const a = 0.1 + 0.5 * (1 - d / range);
         vx = vx * 0.9 + (ex / d) * a;
         vy = vy * 0.9 + (ey / d) * a;

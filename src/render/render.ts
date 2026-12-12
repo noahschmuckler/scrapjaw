@@ -442,26 +442,23 @@ export class Renderer {
   }
 
   private drawVacuum(sim: Sim, t: number): void {
-    if (!sim.ship.vacuuming) return;
     const g = this.ctx;
     const { x, y } = sim.ship;
     const R = T.vacuum.range * shipMods(sim).vacRange;
-    const half = (T.vacuum.coneHalfAngleDeg * Math.PI) / 180;
-    // Arcs sweeping inward toward the Core.
-    for (let k = 0; k < 4; k++) {
-      const r = R - ((t * 1.6 + k * (R / 4)) % R);
-      if (r < 10) continue;
-      g.fillStyle = r > R * 0.66 ? '#1f6fd1' : r > R * 0.33 ? '#2ab8e6' : '#5ef2ff';
-      const n = Math.max(4, Math.floor((r * half * 2) / 2.5));
-      for (let j = 0; j <= n; j++) {
-        const a = -Math.PI / 2 - half + (j / n) * half * 2;
+    // Only shows while there is something in reach to pull in.
+    let busy = false;
+    for (let i = 0; i < sim.debrisCount && !busy; i++) busy = sim.dlife[i] < 1000 && Math.hypot(sim.dx[i] - x, sim.dy[i] - y) < R;
+    if (!busy || sim.ship.dashT > 0) return;
+    // Faint rings closing on the Core.
+    for (let k = 0; k < 2; k++) {
+      const r = R - ((t * 1.2 + k * (R / 2)) % R);
+      if (r < 12) continue;
+      g.fillStyle = r > R * 0.5 ? '#1b3f8f' : '#1f6fd1';
+      const n = Math.floor(r * 1.2);
+      for (let j = 0; j < n; j++) {
+        const a = (j / n) * Math.PI * 2 + t * 0.01;
         g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r), 1, 1);
       }
-    }
-    g.fillStyle = '#1f6fd1';
-    for (let r = 14; r < R; r += 3) {
-      g.fillRect(Math.round(x - Math.sin(half) * r), Math.round(y - Math.cos(half) * r), 1, 1);
-      g.fillRect(Math.round(x + Math.sin(half) * r), Math.round(y - Math.cos(half) * r), 1, 1);
     }
   }
 
@@ -724,7 +721,7 @@ export class Renderer {
       if (b.touchOnly && !input.touchSeen) continue;
       if (b.id === 'relic' && !this.relicReady) continue;
       const on =
-        (b.id === 'smash' && !!input.smashHold) || (b.id === 'vac' && input.vacuumHeld) || (b.id === 'auto' && input.autoFire) ||
+        (b.id === 'smash' && !!input.smashHold) || (b.id === 'auto' && input.autoFire) ||
         (b.id === 'snd' && !muted) || (b.id === 'dbg' && dbgOn);
       g.globalAlpha = b.touchOnly ? 0.45 : 0.8;
       if (b.touchOnly) {
@@ -749,9 +746,9 @@ export class Renderer {
     if (this.hintAlpha > 0 && !swapping) {
       g.globalAlpha = Math.max(0, this.hintAlpha);
       const lines = input.touchSeen
-        ? ['DRAG LEFT THUMB TO FLY', 'TAP SMASH: DASH WHERE YOU STEER', 'HOLD SMASH: DRAG TO AIM, LET GO TO HIT', 'HOLD LONGER TO HIT HARDER', 'HOLD VAC: SCRAP MENDS YOUR GRAFTS', 'TAP THE CELLS METER WHEN IT GLOWS: RAMPAGE', 'TAP A GRAFT ICON TO MEND IT FIRST']
-        : ['WASD MOVE   J FIRE   K VACUUM   L SMASH (HOLD TO CHARGE)', 'SPACE RAMPAGE (FULL METER)   E SPEND RELICS', '1-6 MEND FOCUS   R RESTART   F AUTOFIRE   H HANGAR'];
-      lines.forEach((l, i) => this.text(l, VIEW_W / 2, (input.touchSeen ? 316 : 446) + i * 8, '#6b7694', 'center'));
+        ? ['DRAG LEFT THUMB TO FLY', 'TAP SMASH: DASH WHERE YOU STEER', 'HOLD SMASH: DRAG TO AIM, LET GO TO HIT', 'SCRAP YOU FLY NEAR MENDS YOUR GRAFTS', 'TAP THE CELLS METER WHEN IT GLOWS: RAMPAGE']
+        : ['WASD MOVE   J FIRE   L SMASH (HOLD TO CHARGE)', 'SPACE RAMPAGE (FULL METER)   E SPEND RELICS', '1-6 MEND FOCUS   R RESTART   F AUTOFIRE   H HANGAR'];
+      lines.forEach((l, i) => this.text(l, VIEW_W / 2, (input.touchSeen ? 250 : 446) + i * 8, '#6b7694', 'center'));
       g.globalAlpha = 1;
     }
   }

@@ -211,14 +211,15 @@ describe('damage rules', () => {
 
 describe('vacuum', () => {
   const add = (sim: Sim) => (sim as unknown as { addDebris: (...a: number[]) => void }).addDebris.bind(sim);
-  it('pulls debris in the forward cone and ignores debris behind', () => {
+  it('pulls in debris within range on its own, from any side, and leaves the rest', () => {
     const sim = blankSim();
     sim.ship.x = 135;
     sim.ship.y = 300;
     add(sim)(Debris.Scrap, 135, 300 - 40, 0, 0, 1);
     add(sim)(Debris.Scrap, 135, 300 + 40, 0, 0, 1);
-    run(sim, 120, { ...NO_INPUT, vacuum: true });
-    expect(sim.scrap).toBe(1);
+    add(sim)(Debris.Scrap, 135 + 90, 300, 0, 0, 1);
+    run(sim, 120, NO_INPUT);
+    expect(sim.scrap).toBe(2);
     expect(sim.debrisCount).toBe(1);
   });
 
@@ -358,7 +359,7 @@ describe('break, Husk, re-attach', () => {
     expect(sim.rattles).toBe(0);
   });
 
-  it('flying over the Husk without vacuuming re-attaches it at 25%', () => {
+  it('flying over the Husk re-attaches it at 25% while its slot is still empty', () => {
     const { sim, g } = broken();
     run(sim, 30);
     const h = sim.husks[0];
@@ -370,14 +371,16 @@ describe('break, Husk, re-attach', () => {
     expect(sim.husks.length).toBe(0);
   });
 
-  it('vacuuming the Husk converts it to Scrap, more for higher rarity', () => {
+  it('once its slot has been refilled, the Husk is cashed in for Scrap, more for higher rarity', () => {
     const { sim } = broken();
     run(sim, 30);
     const h = sim.husks[0];
     sim.ship.x = h.x;
     sim.ship.y = h.y;
-    sim.step({ ...NO_INPUT, vacuum: true });
-    expect(sim.ship.grafts[2]).toBeNull();
+    const fresh = makeGraft('vulcan', STANDARD);
+    sim.ship.grafts[2] = fresh;
+    sim.step(NO_INPUT);
+    expect(sim.ship.grafts[2]).toBe(fresh);
     expect(sim.husks.length).toBe(0);
     expect(sim.scrap).toBe(16);
   });
@@ -760,7 +763,7 @@ describe('Relics', () => {
   it('are vacuumed like any debris', () => {
     const sim = blankSim();
     sim.scatter(Debris.Relic, sim.ship.x, sim.ship.y - 30, 0, 0, 1);
-    run(sim, 120, { ...NO_INPUT, vacuum: true });
+    run(sim, 120, NO_INPUT);
     expect(sim.relics).toBe(1);
   });
 });
@@ -1022,7 +1025,7 @@ describe('Demolition Site', () => {
     expect(sim.director.legType).toBe('flow');
     sim.ship.x = 135;
     sim.ship.y = 215;
-    run(sim, 200, { ...NO_INPUT, vacuum: true });
+    run(sim, 200, NO_INPUT);
     expect(sim.relics).toBe(1);
   });
 
@@ -1062,7 +1065,6 @@ describe('determinism', () => {
     mx: Math.sin(f / 37),
     my: f < 200 ? -0.6 : Math.cos(f / 53),
     fire: f % 90 < 70,
-    vacuum: f % 120 > 80,
     smash: f % 75 === 0,
     slot: f % 400 === 0 ? (f / 400) % 6 : -1,
     decline: f % 333 === 0,
