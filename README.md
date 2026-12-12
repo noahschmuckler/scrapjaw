@@ -2,7 +2,7 @@
 
 Endless vertical salvage shmup. Pixel art. Rampage-style destruction.
 
-**Status: M3, endless.** Six biomes, six bosses, then procedural Titans, loop mutators, Threat scaling, Sappers and Elites, nineteen grafts, three Cores, paint jobs and unlocks. What is left is M4: art pass, audio, balance, touch tuning and a performance pass.
+**Status: M4, polish (first pass).** Parallax backdrops per biome, lit and shadowed structure edges, engine trail, a layered chiptune loop that builds with Havoc, phone haptics. Earlier: Six biomes, six bosses, then procedural Titans, loop mutators, Threat scaling, Sappers and Elites, nineteen grafts, three Cores, paint jobs and unlocks.
 
 ## Run it
 
@@ -62,6 +62,15 @@ The structures still work as in M0: bullets cannot hurt armor, so cut legs with 
 - `src/data/` `materials.json`, `grafts.json` (grafts, rarities, affixes, quirks), `enemies.json`, `bosses.json`, `biomes.json`, `cores.json` (Cores and paints), `tuning.json` (every TUNE number, the mutator list), `sprites.ts`. A new graft that reuses an existing weapon or passive kind is a JSON entry plus a sprite.
 - `src/render/` Canvas 2D renderer, atlas builder, presentation-only effects. `src/audio/` procedural SFX. `src/input/` keyboard, touch, gamepad.
 - `tests/` 101 sim tests (the M3 ones cover regrowth, nests, shutters, mirrors, Sappers, orbiters, Elites, the three new signatures, Titans, mutators, density and Cores); the earlier ones: collapse, scrolling support for every biome's structures, Slabs, damage, vacuum, wear math and lifetimes, Stress, break / Husk, Mend, cache roll, affixes, every catalog graft, Rampage, Relics, Sites, all three bosses, determinism.
+
+## M4 polish (first pass)
+
+- **Backdrop** (`src/render/backdrop.ts`): per biome, a dithered nebula and the dark shapes of far wrecks, in parallax, a few shades off the background colour so play-field things still read first. Near stars twinkle.
+- **Structure edges**: cells facing open space get a lit top/left and a shaded bottom/right, and open space under a structure sits in its shadow. Neighbour-aware, redrawn only where cells change.
+- **Music** (`src/audio/music.ts`): sequenced live on the WebAudio clock. Bass and kick always; hats and snare from Havoc x2; arpeggio from x4; lead from x6 or in a Rampage. Boss fights change the progression and drive the bass. One key per biome. The SND button cycles SND (all) / SFX (no music) / OFF.
+- **Haptics**: short buzzes on Smash, Rattle, graft break/attach, core breaks and boss kills where the browser supports vibration (Android; not iOS Safari).
+- **Performance**: measured, nothing needed changing. Sim step ~0.03 ms; an emulated phone at 4x CPU throttle holds 60 fps with the debris budget full (1500).
+- OPEN: boss fights run longer than the spec's 60-120 s target since the reinforcement wings went in (bot: 1-5 min). `tuning.boss.reserve` is the lever.
 
 ## Decisions made in M3 (flagged OPEN, easy to change)
 

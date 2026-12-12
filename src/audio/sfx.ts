@@ -40,6 +40,11 @@ export class Sfx {
     }
   }
 
+  /** The shared audio graph, once unlocked (the music plays through it too). */
+  get graph(): { ctx: AudioContext; out: AudioNode; noise: AudioBuffer } | null {
+    return this.ctx ? { ctx: this.ctx, out: this.out, noise: this.noise } : null;
+  }
+
   private vary(f: number, amt = 0.08): number {
     return f * (1 + (Math.random() * 2 - 1) * amt);
   }

@@ -1,3 +1,4 @@
+import { Music } from './audio/music';
 import { Sfx } from './audio/sfx';
 import { clampView, InputManager } from './input/input';
 import { Fx } from './render/fx';
@@ -12,6 +13,7 @@ const STEP_MS = 1000 / 60;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const renderer = new Renderer(canvas);
 const sfx = new Sfx();
+const music = new Music();
 let fx = new Fx();
 
 // Seed: "#seed-1234" in the URL replays that exact run; otherwise pick one.
@@ -22,7 +24,7 @@ let sim: Sim;
 // Lifetime records live in localStorage (best Altitude, best Tonnage, total Tonnage, boss kills).
 const SAVE_KEY = 'scrapjaw.v1';
 const records: Records = { bestAltitude: 0, bestTonnage: 0, totalTonnage: 0, bossKills: 0, seen: [] };
-const settings = { muted: false, autoFire: false, core: 'maw', paint: 'stock' };
+const settings = { muted: false, music: true, autoFire: false, core: 'maw', paint: 'stock' };
 try {
   const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
   Object.assign(records, raw.records ?? {});
@@ -38,6 +40,19 @@ if (!isOpen('paint:' + settings.paint) || !PAINTS.some((p) => p.id === settings.
 const known = new Set(unlockables.filter((u) => isOpen(u.id)).map((u) => u.id));
 const hangar: Hangar = { open: false, core: settings.core, paint: settings.paint };
 sim = new Sim(m ? Number(m[1]) >>> 0 : newSeed(), { core: settings.core, seen: records.seen });
+
+/** Phone haptics for the moments that should land in the hand (where the browser has them; iOS Safari does not). */
+const BUZZ: Record<string, number | number[]> = { smash: 12, rattle: [40, 30, 60], graftBreak: 35, attach: [10, 20, 10], coreBreak: 50, bossDie: [60, 40, 120], dock: 25 };
+function buzz(): void {
+  if (sfx.muted || !navigator.vibrate) return;
+  for (const e of sim.events) {
+    const v = BUZZ[e.t];
+    if (v) {
+      navigator.vibrate(v);
+      return;
+    }
+  }
+}
 
 /** What this run has already added to the lifetime totals. */
 let banked = { tonnage: 0, kills: 0 };
@@ -57,6 +72,7 @@ function save(): void {
     toast = fresh.map((u) => u.name).join(', ') + ' - SEE THE HANGAR';
   }
   settings.muted = sfx.muted;
+  settings.music = music.on;
   settings.autoFire = input.autoFire;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({ records, settings }));
@@ -74,7 +90,7 @@ function begin(): void {
   renderer.reset();
   renderer.setLook(sim.core.id, settings.paint);
   // Handy for poking at the sim from the console.
-  hooks.scrapjaw = { sim, fx, input, records, hangar };
+  hooks.scrapjaw = { sim, fx, input, records, hangar, music };
 }
 
 // Integer scaling only, measured in device pixels so the art stays crisp on any DPR.
@@ -92,7 +108,11 @@ const input = new InputManager((cx, cy) => {
   return clampView(((cx - r.left) / r.width) * VIEW_W, ((cy - r.top) / r.height) * VIEW_H);
 });
 const dbg: DebugInfo = { on: false, frameMs: 0, simMs: 0, fps: 60 };
-input.onGesture = () => sfx.unlock();
+input.onGesture = () => {
+  sfx.unlock();
+  const a = sfx.graph;
+  if (a) music.attach(a.ctx, a.out, a.noise);
+};
 const restart = (): void => {
   save();
   sim = new Sim(newSeed(), { core: settings.core, seen: records.seen });
@@ -106,7 +126,9 @@ const setHangar = (open: boolean): void => {
 input.onToggle = (id) => {
   if (id === 'dbg') dbg.on = !dbg.on;
   else if (id === 'ship') setHangar(true);
-  else sfx.muted = !sfx.muted;
+  else if (!sfx.muted && music.on) music.on = false; // SND cycles: everything, effects only, silence
+  else if (!sfx.muted) sfx.muted = true;
+  else (sfx.muted = false), (music.on = true);
 };
 input.onPanel = (id) => {
   // Keys: 1-3 pick a Core, 4-7 a paint, Enter launches, H or Esc goes back.
@@ -136,6 +158,7 @@ input.onPanel = (id) => {
 };
 input.onRestart = restart;
 sfx.muted = settings.muted;
+music.on = settings.music;
 if (settings.autoFire) input.autoFire = true;
 begin();
 window.addEventListener('pagehide', save);
@@ -168,6 +191,7 @@ function frame(now: number): void {
       dbg.simMs += (performance.now() - t0 - dbg.simMs) * 0.1;
       fx.handle(sim.events, sim.ship.x, sim.ship.y, sim.ship.dashT > 0);
       sfx.handle(sim.events);
+      if (input.touchSeen) buzz();
       // Bank progress every 10 seconds and at every boss kill.
       if (sim.frame % 600 === 0 || sim.events.some((e) => e.t === 'bossDie')) save();
     }
@@ -179,6 +203,8 @@ function frame(now: number): void {
     toast = '';
   }
 
+  music.update({ havoc: sim.havoc, rampage: sim.rampage > 0, boss: !!sim.boss?.locked && !sim.boss.dying, biome: sim.biome, quiet: hangar.open }, sfx.muted);
+  renderer.soundLabel = sfx.muted ? 'OFF' : music.on ? 'SND' : 'SFX';
   renderer.draw(sim, fx, input, dbg, sfx.muted);
   if (hangar.open) drawHangar(renderer, hangar, records, sim.core.id, input.touchSeen, Math.floor(now / 16));
   requestAnimationFrame(frame);

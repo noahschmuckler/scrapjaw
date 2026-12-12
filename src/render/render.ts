@@ -8,6 +8,7 @@ import { BOSSCORE, CACHE, GRAB, MATERIALS, MIRROR, NEST, REACTOR, SHUTTER, TURRE
 import { Debris, PAINTS, Sim, T } from '../sim/sim';
 import { CELL, COLS, ROWS, TOP, VIEW_H, VIEW_W, WORLD_X0 } from '../sim/world';
 import { Atlas, blit, buildAtlas, coreLook, makeCanvas } from './atlas';
+import { Backdrop } from './backdrop';
 import { Fx } from './fx';
 
 export interface DebugInfo {
@@ -48,8 +49,10 @@ export class Renderer {
     blit(c.getContext('2d')!, CRACKS[k], 0, 0);
     return c;
   });
-  private readonly stars: { x: number; y: number; v: number; c: number }[] = [];
+  private readonly backdrop = new Backdrop();
   records: Records | null = null;
+  /** What the sound button reads: SND (all), SFX (no music) or OFF. */
+  soundLabel = 'SND';
   private tick = 0;
   private hintAlpha = 1;
   private lastShifts = -1;
@@ -65,13 +68,6 @@ export class Renderer {
     canvas.height = VIEW_H;
     this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.ctx.imageSmoothingEnabled = false;
-    for (let i = 0; i < 46; i++) {
-      const depth = Math.random();
-      this.stars.push({
-        x: Math.floor(Math.random() * VIEW_W), y: Math.random() * VIEW_H,
-        v: 0.08 + depth * 0.45, c: depth > 0.8 ? 0 : depth > 0.4 ? 1 : 2,
-      });
-    }
   }
 
   /** Forget everything cached about the previous Sim. */
@@ -83,21 +79,44 @@ export class Renderer {
   private syncCells(sim: Sim): void {
     const w = sim.world;
     const g = this.cellCtx;
+    const N = w.mat.length;
     const tile = (i: number) => {
-      const x = (i % COLS) * CELL, y = ((i / COLS) | 0) * CELL;
+      const c = i % COLS;
+      const x = c * CELL, y = ((i / COLS) | 0) * CELL;
       const m = w.mat[i];
-      if (m) g.drawImage(this.atlas.tiles, stageOf(m, w.hp[i]) * 8, m * 8, 8, 8, x, y, 8, 8);
+      g.clearRect(x, y, CELL, CELL);
+      const up = i >= COLS && w.mat[i - COLS] !== 0;
+      if (!m) {
+        // Open space right under a structure sits in its shadow.
+        if (up) {
+          g.fillStyle = 'rgba(0,0,0,0.32)';
+          g.fillRect(x, y, CELL, 2);
+          g.fillStyle = 'rgba(0,0,0,0.16)';
+          g.fillRect(x, y + 2, CELL, 1);
+        }
+        return;
+      }
+      g.drawImage(this.atlas.tiles, stageOf(m, w.hp[i]) * 8, m * 8, 8, 8, x, y, 8, 8);
+      // Edges that face open space catch the light (top, left) or fall into shade (bottom, right).
+      if (!up) (g.fillStyle = 'rgba(255,255,255,0.2)'), g.fillRect(x, y, CELL, 1);
+      if (c === 0 || w.mat[i - 1] === 0) (g.fillStyle = 'rgba(255,255,255,0.1)'), g.fillRect(x, y, 1, CELL);
+      if (i + COLS >= N || w.mat[i + COLS] === 0) (g.fillStyle = 'rgba(0,0,0,0.4)'), g.fillRect(x, y + CELL - 1, CELL, 1);
+      if (c === COLS - 1 || w.mat[i + 1] === 0) (g.fillStyle = 'rgba(0,0,0,0.25)'), g.fillRect(x + CELL - 1, y, 1, CELL);
     };
     if (w.shifts !== this.lastShifts) {
       // The grid moved down a row: redraw the whole cache.
       this.lastShifts = w.shifts;
-      g.clearRect(0, 0, this.cellLayer.width, this.cellLayer.height);
-      for (let i = 0; i < w.mat.length; i++) if (w.mat[i]) tile(i);
+      for (let i = 0; i < N; i++) tile(i);
     } else {
       for (let k = 0; k < w.dirtyCount; k++) {
         const i = w.dirty[k];
-        g.clearRect((i % COLS) * CELL, ((i / COLS) | 0) * CELL, CELL, CELL);
+        const c = i % COLS;
         tile(i);
+        // Its neighbours' edges and shadows depend on it.
+        if (i >= COLS) tile(i - COLS);
+        if (i + COLS < N) tile(i + COLS);
+        if (c > 0) tile(i - 1);
+        if (c < COLS - 1) tile(i + 1);
       }
     }
     w.flushDirty();
@@ -122,15 +141,8 @@ export class Renderer {
     this.syncCells(sim);
 
     const biome = BIOMES[sim.biome];
-    g.fillStyle = biome.bg;
-    g.fillRect(0, 0, VIEW_W, VIEW_H);
     const drift = sim.boss?.locked || sim.site?.locked ? 0.3 : 1;
-    for (const s of this.stars) {
-      s.y += s.v * drift;
-      if (s.y >= VIEW_H) (s.y = 0), (s.x = Math.floor(Math.random() * VIEW_W));
-      g.fillStyle = biome.star[s.c];
-      g.fillRect(s.x, s.y | 0, 1, 1);
-    }
+    this.backdrop.draw(g, t, biome, sim.biome, drift);
 
     const sx = fx.shake ? Math.round((Math.random() * 2 - 1) * fx.shake) : 0;
     const sy = fx.shake ? Math.round((Math.random() * 2 - 1) * fx.shake) : 0;
@@ -519,6 +531,12 @@ export class Renderer {
       }
     });
 
+    // Engine trail: embers that cool as they fall behind.
+    if ((t & 1) === 0) {
+      const side = (t >> 1) & 1 ? -3 : 2;
+      fx.spawn(cx + side, cy + 9, (Math.random() - 0.5) * 0.3, 0.9 + Math.random() * 0.6, 9 + (s.moving ? 5 : 0), Math.random() < 0.5 ? '#e2622e' : '#ffb347', 1);
+    }
+
     if (s.iframes > 0 && (t >> 1) & 1) return;
     const x = cx - 8, y = cy - 8;
     // Thruster flicker.
@@ -790,7 +808,7 @@ export class Renderer {
         g.fillStyle = on ? '#343d5c' : '#151a30';
         g.fillRect(b.x - 10, b.y - 5, 20, 10);
       }
-      this.text(b.label, b.x, b.y - 2, on ? '#ffffff' : '#949db5', 'center');
+      this.text(b.id === 'snd' ? this.soundLabel : b.label, b.x, b.y - 2, on ? '#ffffff' : '#949db5', 'center');
     }
     const s = input.stick;
     if (s && input.touchSeen) {
