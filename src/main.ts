@@ -60,6 +60,10 @@ const ui = newUi();
 let flight: C.Flight | null = null;
 /** Once a contract is decided: the frame to show the statement, and how it went. */
 let ending: { at: number; won: boolean; why: string } | null = null;
+/** The exit portal: it opens when the contract is complete; leaving is the pilot's call. */
+const PORTAL = { x: VIEW_W / 2, y: 84, r: 15 };
+/** After NOT YET, the portal ignores the ship until it has flown clear. */
+let portalHold = false;
 // Cores and paints unlock from the records; anything the save names that is not (or no longer) unlocked falls back to stock.
 const unlockables = [...CORES.map((c) => ({ id: 'core:' + c.id, name: c.name, need: c.need })), ...PAINTS.map((p) => ({ id: 'paint:' + p.id, name: p.name + ' PAINT', need: p.need }))];
 const isOpen = (id: string): boolean => unlocked(unlockables.find((u) => u.id === id)?.need, records);
@@ -210,6 +214,7 @@ const startMission = (): void => {
   if (m.kind === 'boss') for (let k = 0; k < 4000 && !(sim.boss && sim.boss.bottomRow >= TOP + 8); k++) sim.step(NO_INPUT);
   flight = new C.Flight(m, sim);
   ending = null;
+  ui.cleared = portalHold = false;
   setScreen('');
   begin();
   fx.banner = { text: m.name, sub: C.CHAPTERS[m.chapter] + ' - CONTRACT ' + (ui.sel + 1), life: 150 };
@@ -233,8 +238,8 @@ const uiTap = (id: string): void => {
   const sc = ui.screen;
   if (id.startsWith('key:')) {
     const k = id.slice(4);
-    const primary: Partial<Record<Screen, string>> = { title: 'campaign', story: 'next', brief: 'fly', debrief: 'next', pause: 'resume', hangar: 'brief', how: 'back' };
-    const back: Partial<Record<Screen, string>> = { how: 'back', brief: 'back', hangar: 'title', pause: 'resume' };
+    const primary: Partial<Record<Screen, string>> = { title: 'campaign', story: 'next', brief: 'fly', debrief: 'next', pause: 'resume', leave: 'leave', hangar: 'brief', how: 'back' };
+    const back: Partial<Record<Screen, string>> = { how: 'back', brief: 'back', hangar: 'title', pause: 'resume', leave: 'stay' };
     if (k === 'enter' || k === ' ') id = primary[sc] ?? '';
     else if (k === 'escape') id = back[sc] ?? '';
     else if (sc === 'title' && k >= '1' && k <= '4') id = ['campaign', 'endless', 'lab', 'how'][Number(k) - 1];
@@ -263,7 +268,10 @@ const uiTap = (id: string): void => {
     else setScreen('hangar');
   } else if (sc === 'pause') {
     if (kind === 'resume') setScreen('');
-    else if (kind === 'abort') endMission(false, 'CONTRACT ABANDONED');
+    else if (kind === 'abort') endMission(ui.cleared, 'CONTRACT ABANDONED');
+  } else if (sc === 'leave') {
+    if (kind === 'leave') endMission(true, '');
+    else if (kind === 'stay') ((portalHold = true), setScreen(''));
   } else if (sc === 'brief') {
     if (kind === 'fly') startMission();
     else setScreen('hangar');
@@ -401,9 +409,19 @@ function frame(now: number): void {
       if (input.touchSeen) buzz();
       if (flight) {
         const p = flight.step();
-        if (p.state !== 'flying' && !ending) {
-          ending = { at: sim.frame + (p.state === 'won' ? 150 : 70), won: p.state === 'won', why: p.why };
-          fx.banner = { text: ending.won ? 'CONTRACT COMPLETE' : 'TOWED HOME', sub: ending.won ? 'THE TALLY IS DOING THE ARITHMETIC' : p.why, life: 150 };
+        if (p.state === 'won' && !ui.cleared) {
+          ui.cleared = true;
+          fx.banner = { text: 'CONTRACT COMPLETE', sub: 'STAY AND WRECK, OR FLY INTO THE EXIT AT THE TOP', life: 200 };
+        }
+        // Lost, or Rattled out after the job was done (which still pays in full): towed home either way.
+        if (!ending && (p.state === 'lost' || (ui.cleared && flight.hull <= 0))) {
+          ending = { at: sim.frame + 70, won: ui.cleared, why: p.why };
+          fx.banner = { text: 'TOWED HOME', sub: ui.cleared ? 'THE CONTRACT WAS ALREADY COMPLETE' : p.why, life: 150 };
+        }
+        if (ui.cleared && !ending) {
+          const d = Math.hypot(sim.ship.x - PORTAL.x, sim.ship.y - PORTAL.y);
+          if (d > PORTAL.r + 22) portalHold = false;
+          else if (d < PORTAL.r && !portalHold) setScreen('leave');
         }
         goal = p.goal;
         if (ending && sim.frame >= ending.at) endMission(ending.won, ending.why);
@@ -439,6 +457,21 @@ function frame(now: number): void {
     // The fight clock.
     const s = Math.floor((sim.frame - fight.start) / 60);
     renderer.text(`LAB ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, 4, 66, '#ff7aa8');
+  }
+  if (flight && ui.cleared && !ui.screen) {
+    // The exit: a slow gold whirl at the top of the screen.
+    const g = renderer.ctx, tk = now / 300;
+    for (let k = 0; k < 14; k++) {
+      const a = tk + (k * Math.PI) / 7, rr = PORTAL.r - ((k * 5 + now / 60) % PORTAL.r);
+      g.fillStyle = k & 1 ? '#ffd700' : '#fff3a0';
+      g.fillRect(Math.round(PORTAL.x + Math.cos(a) * rr) - 1, Math.round(PORTAL.y + Math.sin(a) * rr * 0.8) - 1, 2, 2);
+    }
+    for (let k = 0; k < 24; k++) {
+      const a = -tk * 0.6 + (k * Math.PI) / 12;
+      g.fillStyle = '#ffb347';
+      g.fillRect(Math.round(PORTAL.x + Math.cos(a) * PORTAL.r), Math.round(PORTAL.y + Math.sin(a) * PORTAL.r * 0.8), 1, 1);
+    }
+    renderer.text('EXIT', PORTAL.x, PORTAL.y + PORTAL.r + 2, (now >> 9) & 1 ? '#ffffff' : '#ffd700', 'center');
   }
   if (flight && !ui.screen) {
     // The contract, the hull and the hold, under the buttons.

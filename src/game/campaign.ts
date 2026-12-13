@@ -235,7 +235,7 @@ export function launch(m: Mission, s: Save, seed: number, core: string): Sim {
   const loadout = s.equip.map((e) => (e >= 0 && s.inv[e] ? toGraft(s.inv[e]) : null));
   const sim = new Sim(seed, { core, stow: true, loadout, seen: GRAFT_DEFS.filter((d) => d.signatureOf && s.inv.some((it) => it.id === d.id)).map((d) => d.id) });
   if (m.kind === 'boss') sim.director.bossTest(sim, m.boss!, m.threat);
-  else sim.director.mission(sim, m.kind === 'demolition' ? ['site'] : ['flow', 'wreck'], m.biome, m.threat, m.kind === 'tutorial', C.siteTime[Math.min(m.chapter, C.siteTime.length - 1)], C.siteGoal[Math.min(m.chapter, C.siteGoal.length - 1)]);
+  else sim.director.mission(sim, m.kind === 'demolition' ? ['site', 'flow', 'wreck'] : ['flow', 'wreck'], m.biome, m.threat, m.kind === 'tutorial', C.siteTime[Math.min(m.chapter, C.siteTime.length - 1)], C.siteGoal[Math.min(m.chapter, C.siteGoal.length - 1)]);
   return sim;
 }
 
@@ -287,10 +287,10 @@ export class Flight {
       case 'boss':
         goal = 'WRECK ' + BOSSES[m.boss!].name;
         if (!this.bossDead && sim.events.some((e) => e.t === 'bossDie')) this.bossDead = this.frames;
-        // Leave time to pick through the cache.
-        won = this.bossDead > 0 && (this.frames - this.bossDead > 600 || (this.frames - this.bossDead > 150 && (!sim.boss || sim.boss.done)));
+        won = this.bossDead > 0;
         break;
     }
+    if (this.result === 'won') return { state: 'won', goal: 'CONTRACT COMPLETE - EXIT AT THE TOP WHEN READY', why: '' };
     if (!won && left === 0) (lost = true), (this.why = 'OUT OF TIME');
     if (!won && this.hull <= 0) (lost = true), (this.why = 'CORE RATTLED LOOSE - TOWED HOME');
     if (!this.result && (won || lost)) this.result = won ? 'won' : 'lost';

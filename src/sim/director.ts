@@ -125,6 +125,8 @@ export class Director {
 
   private nextLeg(sim: Sim): void {
     if (this.fixed) {
+      // A campaign boss comes once: after it, open wreckage for as long as the pilot wants to stay.
+      if (this.legType === 'boss') (this.sequence = ['flow', 'wreck']), (this.leg = -1);
       this.leg = (this.leg + 1) % this.sequence.length;
       return this.startLeg(sim);
     }

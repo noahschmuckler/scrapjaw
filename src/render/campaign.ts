@@ -8,7 +8,7 @@ import type { Rect } from './hangar';
 import type { Renderer } from './render';
 
 /** Every screen outside the flying: title, how to play, story cards, the campaign hangar, briefing, statement, pause. */
-export type Screen = '' | 'title' | 'how' | 'story' | 'hangar' | 'brief' | 'debrief' | 'pause';
+export type Screen = '' | 'title' | 'how' | 'story' | 'hangar' | 'brief' | 'debrief' | 'pause' | 'leave';
 export interface Ui {
   screen: Screen;
   tab: 'missions' | 'workshop';
@@ -22,8 +22,10 @@ export interface Ui {
   statement: C.Statement | null;
   /** One line of feedback after a forge action. */
   note: string;
+  /** The contract's goal is met: leaving now is a win. */
+  cleared: boolean;
 }
-export const newUi = (): Ui => ({ screen: 'title', tab: 'missions', sel: 0, item: 0, story: [], page: 0, statement: null, note: '' });
+export const newUi = (): Ui => ({ screen: 'title', tab: 'missions', sel: 0, item: 0, story: [], page: 0, statement: null, note: '', cleared: false });
 
 export const HOW: [string, string][] = [
   ['FLY', 'DRAG WITH YOUR LEFT THUMB (WASD OR ARROWS). THE CORE GUN FIRES BY ITSELF ON TOUCH; J FIRES ON KEYS.'],
@@ -65,6 +67,9 @@ export function uiRects(ui: Ui, s: C.Save): Rect[] {
       break;
     case 'pause':
       wide('resume', 200, 30), wide('abort', 244);
+      break;
+    case 'leave':
+      wide('leave', 200, 30), wide('stay', 244);
       break;
     case 'brief':
       out.push({ id: 'fly', x: 24, y: 420, w: 106, h: 30 }, { id: 'back', x: 140, y: 420, w: 106, h: 30 });
@@ -114,7 +119,7 @@ export function forgeTap(ui: Ui, s: C.Save, id: string): boolean {
 export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number): void {
   const g = r.ctx;
   const mid = VIEW_W / 2;
-  g.fillStyle = ui.screen === 'title' || ui.screen === 'pause' ? 'rgba(11,13,26,0.82)' : 'rgba(11,13,26,0.96)';
+  g.fillStyle = ui.screen === 'title' || ui.screen === 'pause' || ui.screen === 'leave' ? 'rgba(11,13,26,0.82)' : 'rgba(11,13,26,0.96)';
   g.fillRect(0, 0, VIEW_W, VIEW_H);
   const box = (b: Rect, edge: string, fill = '#151a30') => {
     g.fillStyle = edge;
@@ -178,7 +183,16 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
   if (ui.screen === 'pause') {
     r.text('PAUSED', mid, 150, '#ffffff', 'center', 2);
     btn('resume', 'BACK TO THE MISSION', '#5ef2ff', '#5ef2ff');
-    btn('abort', 'ABORT - TOW ME HOME', '#ff2e6c', '#ff7aa8', 'KEEPS HALF OF WHAT YOU CARRY');
+    if (ui.cleared) btn('abort', 'LEAVE WITH THE HAUL', '#ffd700', '#ffd700', 'THE CONTRACT IS ALREADY COMPLETE');
+    else btn('abort', 'ABORT - TOW ME HOME', '#ff2e6c', '#ff7aa8', 'KEEPS HALF OF WHAT YOU CARRY');
+    return;
+  }
+  if (ui.screen === 'leave') {
+    r.text('ARE YOU SURE?', mid, 140, '#ffffff', 'center', 2);
+    r.text('LEAVE THE FIELD AND BANK EVERYTHING YOU CARRY.', mid, 162, '#c6cbd9', 'center');
+    r.text('ANYTHING STILL FLOATING OUT THERE STAYS OUT THERE.', mid, 171, '#949db5', 'center');
+    btn('leave', 'YES - TAKE ME HOME', '#ffd700', '#ffd700');
+    btn('stay', 'NOT YET - KEEP WRECKING', '#5ef2ff', '#5ef2ff');
     return;
   }
   if (ui.screen === 'brief') {
