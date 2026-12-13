@@ -1,6 +1,6 @@
 import { Music } from './audio/music';
 import { Sfx } from './audio/sfx';
-import { clampView, InputManager } from './input/input';
+import { InputManager } from './input/input';
 import { Fx } from './render/fx';
 import { BIOMES } from './sim/gen';
 import { drawHangar, Hangar, hangarRects, unlocked } from './render/hangar';
@@ -111,19 +111,31 @@ function begin(): void {
   hooks.scrapjaw = { sim, fx, input, records, hangar, music };
 }
 
-// Integer scaling only, measured in device pixels so the art stays crisp on any DPR.
+/**
+ * Fill the screen. On a high-density display (a phone) the canvas is scaled to fit exactly: a game
+ * pixel is 4-5 device pixels there, so an uneven step cannot be seen. On a 1x display it sticks to
+ * whole multiples so the art stays crisp. On a touch screen taller than the game, the game sits at
+ * the top and the spare strip at the bottom is thumb room (the stick works from there).
+ */
 function fit(): void {
   const dpr = window.devicePixelRatio || 1;
-  const scale = Math.max(1, Math.floor(Math.min((window.innerWidth * dpr) / VIEW_W, (window.innerHeight * dpr) / VIEW_H)));
+  const cs = getComputedStyle(document.body);
+  const availH = window.innerHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+  const exact = Math.min((window.innerWidth * dpr) / VIEW_W, (availH * dpr) / VIEW_H);
+  const scale = dpr >= 2 ? exact : Math.max(1, Math.floor(exact));
   canvas.style.width = `${(VIEW_W * scale) / dpr}px`;
   canvas.style.height = `${(VIEW_H * scale) / dpr}px`;
+  const spare = availH - (VIEW_H * scale) / dpr;
+  document.body.style.alignItems = spare > 24 && matchMedia('(pointer: coarse)').matches ? 'flex-start' : 'center';
 }
+window.addEventListener('orientationchange', () => setTimeout(fit, 250));
 window.addEventListener('resize', fit);
 fit();
 
 const input = new InputManager((cx, cy) => {
   const r = canvas.getBoundingClientRect();
-  return clampView(((cx - r.left) / r.width) * VIEW_W, ((cy - r.top) / r.height) * VIEW_H);
+  // Not clamped: a thumb resting on the strip below the game still steers.
+  return { x: ((cx - r.left) / r.width) * VIEW_W, y: ((cy - r.top) / r.height) * VIEW_H };
 });
 const dbg: DebugInfo = { on: false, frameMs: 0, simMs: 0, fps: 60 };
 input.onGesture = () => {
