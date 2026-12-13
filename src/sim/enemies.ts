@@ -43,9 +43,13 @@ export interface Enemy {
   max?: number;
 }
 
+/** Past the cap, Threat stops making things tougher and starts sending more of them instead. */
+export const hpThreat = (sim: Sim): number => Math.min(sim.threat, T.boss.hpThreatCap);
+export const overThreat = (sim: Sim): number => Math.max(0, sim.threat - T.boss.hpThreatCap);
+
 export function spawnEnemy(sim: Sim, id: string, x: number, y: number, a = 0): Enemy {
   const def = ENEMY_DEFS.find((d) => d.id === id)!;
-  const hp = Math.ceil(def.hp * Math.pow(T.enemy.hpPerThreat, sim.threat));
+  const hp = Math.ceil(def.hp * Math.pow(T.enemy.hpPerThreat, hpThreat(sim)));
   const e: Enemy = { def, x, y, vx: 0, vy: 0, hp, t: 0, x0: x, a, a0: a, state: 0, warn: false };
   sim.enemies.push(e);
   return e;
@@ -274,6 +278,9 @@ function stepBounty(sim: Sim, e: Enemy): void {
     if (pat === 0) fireAimed(sim, e.x, e.y + 6, angry ? 7 : 5);
     else if (pat === 1) radial(sim, e.x, e.y, angry ? 16 : 12, T.enemy.bulletSpeed);
     else e.vx = angry ? 6 : 4;
+    // Past the Threat cap a bounty never fights alone.
+    const over = overThreat(sim);
+    if (over > 0 && e.state % 2 === 1) for (let k = 0; k < Math.min(4, 1 + (over >> 1)); k++) sim.spawn('drone', sim.rng.range(20, 250), -12 - k * 10, k * 0.4);
     if (angry && d.id === 'rogue' && e.state % 2 === 0) for (const k of [-1, 1]) sim.spawn('drone', Math.max(14, Math.min(256, e.x + k * 30)), e.y - 6, k);
   }
   if (e.vx > 0 && e.t % 9 === 0) (fireAimed(sim, e.x, e.y + 6, 2), e.vx--);
@@ -284,7 +291,7 @@ function stepBounty(sim: Sim, e: Enemy): void {
 /** Summon a bounty target above the screen. Its hit points scale with Threat like a boss core's. */
 export function spawnBounty(sim: Sim, id: 'rogue' | 'renegade'): Enemy {
   const e = spawnEnemy(sim, id, VIEW_W / 2, -24);
-  e.hp = e.max = Math.round(e.def.hp * Math.pow(T.boss.bountyHpPerThreat, sim.threat));
+  e.hp = e.max = Math.round(e.def.hp * Math.pow(T.boss.bountyHpPerThreat, hpThreat(sim)));
   e.a0 = 90;
   return e;
 }
@@ -396,7 +403,7 @@ export function stepOccupants(sim: Sim): void {
 
 /** Bulkhead thickens with Threat, up to a cap. */
 export const keelHp = (sim: Sim): number =>
-  Math.min(T.enemy.bulkheadMaxHp, Math.round(MATERIALS[BULKHEAD].hp * Math.pow(T.enemy.bulkheadPerThreat, sim.threat)));
+  Math.min(T.enemy.bulkheadMaxHp, Math.round(MATERIALS[BULKHEAD].hp * Math.pow(T.enemy.bulkheadPerThreat, hpThreat(sim))));
 
 /** Columns of the two wing slots (left, right), and of the centre block the core sits in. */
 const WING_W = 6, SLOT_L = 7, SLOT_R = 21, BLOCK_L = 13, BLOCK_R = 20;
@@ -539,7 +546,7 @@ export function stepBoss(sim: Sim): void {
       sim.events.push({ t: 'wave' });
     }
     if (b.locked && p.burstPeriod && sim.frame % hasten(sim, p.burstPeriod) === 0) {
-      radial(sim, b.cx, b.cy, (p.burstCount ?? 8) + (sim.threat >> 1), 1.2);
+      radial(sim, b.cx, b.cy, (p.burstCount ?? 8) + (hpThreat(sim) >> 1), 1.2);
       sim.events.push({ t: 'enemyShoot', x: b.cx, y: b.cy });
     }
     if (b.coreCells === 0) {

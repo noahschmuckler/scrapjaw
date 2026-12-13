@@ -3,6 +3,7 @@ import { fly, housekeeping } from '../scripts/campaign';
 import { bot } from '../scripts/headless';
 import * as C from '../src/game/campaign';
 import { makeGraft } from '../src/sim/grafts';
+import { spawnBounty } from '../src/sim/enemies';
 import { NO_INPUT, Sim, T } from '../src/sim/sim';
 
 const item = (id: string, rarity = 1, level = 0): C.Item => ({ id, rarity, level, affixes: [], quirk: '' });
@@ -283,7 +284,7 @@ describe('open contracts and bounties', () => {
       C.launch(m, s, seed).step(NO_INPUT);
     }
     expect(C.openContract(9, 40).threat).toBeGreaterThan(C.openContract(9, 0).threat);
-    expect(C.openContract(9, 4000).threat).toBe(T.campaign.openThreatMax);
+    expect(C.openContract(9, 4000).threat).toBeGreaterThan(1000); // no ceiling
   });
 
   it('a bounty target holds the top of the screen, fights, and drops its kit', () => {
@@ -334,5 +335,43 @@ describe('open contracts and bounties', () => {
     sim.step(NO_INPUT);
     sim.events.push({ t: 'bossDie' } as never);
     expect(fl.step().state).toBe('won');
+  });
+});
+
+describe('past the Threat cap', () => {
+  const bossAt = (threat: number) => {
+    const sim = new Sim(3);
+    sim.director.bossTest(sim, 0, threat);
+    for (let k = 0; k < 4000 && !sim.boss?.locked; k++) sim.step(NO_INPUT);
+    return sim;
+  };
+  it('boss, bounty and fighter health stop growing', () => {
+    const cap = T.boss.hpThreatCap;
+    expect(bossAt(cap + 6).boss!.tough).toBe(bossAt(cap).boss!.tough);
+    expect(bossAt(cap).boss!.tough).toBeGreaterThan(bossAt(cap - 2).boss!.tough);
+    const hp = (threat: number) => {
+      const sim = new Sim(1);
+      sim.threat = threat;
+      return [sim.spawn('drone', 50, 50).hp, spawnBounty(sim, 'rogue').hp];
+    };
+    expect(hp(cap + 9)).toEqual(hp(cap));
+  });
+
+  it('and bosses call escorts instead, more of them the higher it goes', () => {
+    const escorts = (threat: number): number => {
+      const sim = bossAt(threat);
+      let n = 0;
+      for (let k = 0; k < 1500; k++) {
+        const before = sim.enemies.filter((e) => e.def.id === 'drone').length;
+        sim.step(NO_INPUT);
+        sim.rattles = 0;
+        n += Math.max(0, sim.enemies.filter((e) => e.def.id === 'drone').length - before);
+      }
+      return n;
+    };
+    const cap = T.boss.hpThreatCap;
+    const at = [escorts(cap), escorts(cap + 1), escorts(cap + 5)];
+    expect(at[1]).toBeGreaterThan(at[0]);
+    expect(at[2]).toBeGreaterThan(at[1]);
   });
 });

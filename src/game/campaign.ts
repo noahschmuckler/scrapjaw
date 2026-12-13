@@ -480,8 +480,8 @@ export function openContract(seed: number, jobs: number): Mission {
   const r = rnd(seed);
   const int = (n: number) => Math.floor(r() * n);
   const pick = <X>(a: X[]): X => a[int(a.length)];
-  // Threat climbs to a ceiling: past it a boss core outgrows anything the workshop can build.
-  const threat = Math.min(C.openThreatMax, C.openThreat + Math.floor(jobs / C.openThreatEvery));
+  // Threat climbs for ever. Past the health cap (tuning.boss.hpThreatCap) it brings more enemies, not tougher ones.
+  const threat = C.openThreat + Math.floor(jobs / C.openThreatEvery);
   const biome = int(CHAPTERS.length);
   const basic = (): Stage => {
     const k = int(4);

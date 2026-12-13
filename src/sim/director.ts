@@ -1,6 +1,6 @@
 import type { BossDef } from './gen';
 import { BIOMES, BOSS_TOP, BOSSES, Chunk, genBoss, genFlow, genSite, genWreck, makeTitan } from './gen';
-import { keelHp, makeElite } from './enemies';
+import { hpThreat, keelHp, makeElite, overThreat } from './enemies';
 import { dropPickup, rollSite } from './grafts';
 import { BOSSCORE, BULKHEAD, TURRET } from './materials';
 import type { Sim } from './sim';
@@ -36,6 +36,8 @@ export class Director {
   /** Heat: the star level last announced, and frames until the next pursuit squad. */
   private heatWas = 0;
   private heatT = 0;
+  /** Frames until the next boss escort squad (past the Threat cap). */
+  private escortT = 200;
   private waves = 0;
   private structures = 0;
   private cacheDue = true;
@@ -208,7 +210,7 @@ export class Director {
           sim.boss = newBoss(def, -1, false, sim.loop, sim.threat);
         }
         // A cell holds at most 255 hit points; past that, the core is plated instead (damage is divided).
-        const want = def.coreHp * Math.pow(def.hpPerThreat, sim.threat);
+        const want = def.coreHp * Math.pow(def.hpPerThreat, hpThreat(sim));
         const hp = Math.min(255, Math.round(want));
         sim.boss.tough = Math.max(1, want / 255);
         const keel = keelHp(sim);
@@ -316,6 +318,20 @@ export class Director {
    * they bring rammers, from four an Elite leads, at five everything in the squad is Elite.
    */
   stepHeat(sim: Sim): void {
+    // Past the health cap a boss stops getting tougher and starts calling escorts.
+    const over = overThreat(sim);
+    if (over > 0 && sim.boss?.locked && !sim.boss.done && !sim.boss.dying) {
+      if (--this.escortT <= 0) {
+        this.escortT = Math.max(T.boss.escortMin, T.boss.escortPeriod - T.boss.escortQuicken * over);
+        const x0 = sim.rng.chance(0.5) ? sim.rng.range(24, 90) : sim.rng.range(180, 246);
+        const n = Math.min(6, 2 + ((over + 1) >> 1));
+        for (let k = 0; k < n; k++) {
+          const e = sim.spawn('drone', Math.max(14, Math.min(256, x0 + ((k & 1 ? 1 : -1) * ((k + 1) >> 1)) * 14)), -12 - k * 9, k * 0.3);
+          if (k === 0 && over >= 4) makeElite(e);
+        }
+        if (over >= 3) sim.spawn('rammer', sim.rng.range(30, 240), -18, 0);
+      }
+    } else this.escortT = 200;
     // Bosses and locked Sites bring their own trouble.
     const heat = this.calm || (sim.boss?.locked && !sim.boss.done) || (sim.site?.locked && !sim.site.done) ? 0 : sim.heat;
     if (heat !== this.heatWas) {
@@ -339,12 +355,15 @@ export class Director {
 
   private wave(sim: Sim, slow: number, extra = 0): void {
     // Spawn density: +6% per Threat, capped.
+    // Past the health cap, Threat widens every wave.
+    const over = overThreat(sim);
+    extra += (over + 1) >> 1;
     const density = Math.min(T.run.densityCap, 1 + T.run.densityPerThreat * sim.threat);
     this.waveT = Math.round((sim.rng.range(T.run.waveMin, T.run.waveMax) * slow) / density);
     this.waves++;
     const x0 = sim.rng.range(50, 220);
     // Swarm drones come in a V. From Threat 2, every few waves the leader is an Elite.
-    const half = 2 + ((extra + 1) >> 1);
+    const half = Math.min(7, 2 + ((extra + 1) >> 1));
     for (let k = -half; k <= half; k++) {
       const e = sim.spawn('drone', Math.max(14, Math.min(256, x0 + k * 15)), -12 - Math.abs(k) * 11, Math.abs(k) * 0.35);
       if (k === 0 && sim.threat >= 2 && this.waves % T.run.eliteEvery === 0) makeElite(e);
@@ -354,7 +373,7 @@ export class Director {
       sim.spawn('sapper', sim.rng.chance(0.5) ? 20 : 250, -14);
     }
     if (this.waves % T.run.rammerEvery === 0 || extra >= 3) {
-      const n = 1 + Math.min(2, sim.threat) + (extra >> 1);
+      const n = Math.min(7, 1 + Math.min(2, sim.threat) + (extra >> 1));
       for (let k = 0; k < n; k++) sim.spawn('rammer', sim.rng.range(30, 240), -14 - k * 20, k);
     }
   }
