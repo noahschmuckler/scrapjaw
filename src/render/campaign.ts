@@ -28,7 +28,7 @@ export interface Ui {
   /** The contract's goal is met: leaving now is a win. */
   cleared: boolean;
 }
-export const newUi = (): Ui => ({ screen: 'title', tab: 'missions', sel: 0, item: 0, story: [], page: 0, statement: null, note: '', slot: 0, listPage: 0, cleared: false });
+export const newUi = (): Ui => ({ screen: '', tab: 'missions', sel: 0, item: 0, story: [], page: 0, statement: null, note: '', slot: 0, listPage: 0, cleared: false });
 
 export const HOW: [string, string][] = [
   ['FLY', 'DRAG WITH YOUR LEFT THUMB (WASD OR ARROWS). THE CORE GUN FIRES BY ITSELF ON TOUCH; J FIRES ON KEYS.'],

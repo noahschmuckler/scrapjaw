@@ -797,6 +797,17 @@ export class Renderer {
     for (const b of BUTTONS) {
       if (b.touchOnly && !input.touchSeen) continue;
       if (b.id === 'relic' && !this.relicReady) continue;
+      if (b.id === 'rampage') {
+        // Only while the meter is full: a bright, pulsing button by the right thumb.
+        if (!input.rampageReady) continue;
+        const beat = (this.tick >> 3) & 1;
+        g.globalAlpha = 0.9;
+        this.circle(b.x, b.y, b.r + (beat ? 1 : 0), beat ? '#ffffff' : '#5ef2ff');
+        this.circle(b.x, b.y, b.r - 3, '#12304a');
+        this.text('RAM', b.x, b.y - 6, '#5ef2ff', 'center');
+        this.text('PAGE', b.x, b.y + 1, '#5ef2ff', 'center');
+        continue;
+      }
       const on =
         (b.id === 'smash' && !!input.smashHold) || (b.id === 'auto' && input.autoFire) ||
         (b.id === 'snd' && !muted) || (b.id === 'dbg' && dbgOn);

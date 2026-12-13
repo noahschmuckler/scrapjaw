@@ -2,7 +2,7 @@ import { Input, T } from '../sim/sim';
 import { VIEW_H, VIEW_W } from '../sim/world';
 
 export interface Button {
-  id: 'smash' | 'auto' | 'new' | 'dbg' | 'snd' | 'relic' | 'ship';
+  id: 'smash' | 'auto' | 'new' | 'dbg' | 'snd' | 'relic' | 'ship' | 'rampage';
   x: number;
   y: number;
   r: number;
@@ -13,6 +13,7 @@ export interface Button {
 
 export const BUTTONS: Button[] = [
   { id: 'smash', x: 226, y: 410, r: 31, label: 'SMASH', touchOnly: true },
+  { id: 'rampage', x: 190, y: 360, r: 17, label: 'RAMPAGE', touchOnly: true },
   { id: 'relic', x: 248, y: 352, r: 13, label: 'RELIC', touchOnly: true },
   { id: 'new', x: 14, y: 28, r: 10, label: 'NEW', touchOnly: false },
   { id: 'dbg', x: 38, y: 28, r: 10, label: 'DBG', touchOnly: false },
@@ -55,6 +56,8 @@ export class InputManager {
   private relicQueued = false;
   private padHeld: boolean[] = [];
 
+  /** Set by the game each frame: the meter is full, so the thumb RAMPAGE button is showing. */
+  rampageReady = false;
   touchSeen = false;
   autoFire = false;
   stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
@@ -152,9 +155,11 @@ export class InputManager {
     }
     for (const b of BUTTONS) {
       if (b.touchOnly && !this.touchSeen) continue;
+      if (b.id === 'rampage' && !this.rampageReady) continue;
       if (Math.hypot(p.x - b.x, p.y - b.y) > b.r + 5) continue;
       if (b.id === 'smash') this.holdSmash(e.pointerId, p.x, p.y);
       else if (b.id === 'relic') this.relicQueued = true;
+      else if (b.id === 'rampage') this.rampageQueued = true;
       else if (b.id === 'new') this.onRestart();
       else if (b.id === 'auto') this.autoFire = !this.autoFire;
       else if (b.id === 'dbg' || b.id === 'snd' || b.id === 'ship') this.onToggle(b.id);

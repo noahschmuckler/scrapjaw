@@ -9,7 +9,7 @@ import { drawHangar, Hangar, hangarRects, look, unlocked } from './render/hangar
 import { drawLab, labRects, labTap, newLab } from './render/lab';
 import { DebugInfo, Records, Renderer } from './render/render';
 import { attach, makeGraft } from './sim/grafts';
-import { CORES, NO_INPUT, PAINTS, Sim } from './sim/sim';
+import { CORES, NO_INPUT, PAINTS, Sim, T } from './sim/sim';
 import { TOP } from './sim/world';
 import { VIEW_H, VIEW_W } from './sim/world';
 
@@ -400,6 +400,7 @@ function frame(now: number): void {
     } else {
       input.swapSlots = sim.swap ? sim.swap.slots : null;
       input.focus = sim.ship.mendFocus;
+      input.rampageReady = sim.meter >= T.cargo.meterMax && sim.rampage === 0;
       input.occupied = sim.ship.grafts.map((g, i) => (g ? i : -1)).filter((i) => i >= 0);
       const t0 = performance.now();
       sim.step(input.poll());
