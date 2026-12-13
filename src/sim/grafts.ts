@@ -629,6 +629,13 @@ export function stepPickups(sim: Sim, dy: number): void {
       continue;
     }
     if (p.snooze > 0 || sim.swap || Math.hypot(p.x - s.x, p.y - s.y) > 13) continue;
+    if (sim.stow) {
+      // Campaign: it goes in the hold; fitting happens back at the hangar.
+      sim.stowed.push(p.graft);
+      sim.events.push({ t: 'stow', x: p.x, y: p.y, rarity: p.graft.rarity });
+      sim.pickups = sim.pickups.filter((q) => q !== p && (p.group === 0 || q.group !== p.group));
+      return;
+    }
     const free = freeSlotFor(sim, p.graft.def.slot);
     if (free >= 0) {
       take(sim, p, free);

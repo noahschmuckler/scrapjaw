@@ -237,7 +237,10 @@ export function stepEnemies(sim: Sim): void {
   sim.enemies = sim.enemies.filter((e) => e.hp > 0 && e.y < VIEW_H + 20 && e.y > -80 && e.x > -30 && e.x < VIEW_W + 30);
 }
 
-const gunPeriod = (sim: Sim): number => (sim.boss?.entered ? sim.boss.def.phases[sim.boss.phase].gunPeriod : T.enemy.turretPeriod);
+/** Bosses work faster as Threat climbs: every period in their phase table shrinks, down to a floor. */
+export const hasten = (sim: Sim, period: number | undefined): number =>
+  period ? Math.max(16, Math.round(period * Math.max(T.boss.rateMin, Math.pow(T.boss.ratePerThreat, sim.threat)))) : 0;
+const gunPeriod = (sim: Sim): number => (sim.boss?.entered ? hasten(sim, sim.boss.def.phases[sim.boss.phase].gunPeriod) : T.enemy.turretPeriod);
 
 /** Frames until the slag vent in this column drips (biome vents only; a boss's vents fire as a wave). */
 export function ventLeft(sim: Sim, col: number): number {
@@ -248,7 +251,7 @@ export function ventLeft(sim: Sim, col: number): number {
 /** Frames until the magnetic grab in this column launches a claw, or -1 when it is idle. */
 export function grabLeft(sim: Sim, col: number): number {
   const b = sim.boss;
-  const period = b?.locked && !b.dying ? b.def.phases[b.phase].grabPeriod : 0;
+  const period = b?.locked && !b.dying ? hasten(sim, b.def.phases[b.phase].grabPeriod) : 0;
   return period ? period - 1 - ((sim.frame + col * 19) % period) : -1;
 }
 
@@ -285,7 +288,7 @@ export function stepOccupants(sim: Sim): void {
         fireAimed(sim, mx, my, boss && boss.phase === 2 ? 3 : 1);
       } else if (m === BAY && boss?.locked && !boss.dying) {
         if (w.mat[i + COLS] === BAY) continue; // only the mouth of the bay launches
-        const period = boss.def.phases[boss.phase].bayPeriod;
+        const period = hasten(sim, boss.def.phases[boss.phase].bayPeriod);
         if (!period || (sim.frame + c * 61) % period !== 0 || w.solidAt(c, r + 1)) continue;
         const b = sim.spawn('bomb', x, y + 9);
         b.a = c;
@@ -312,7 +315,7 @@ export function stepOccupants(sim: Sim): void {
         }
       } else if (m === NEST) {
         if (boss?.def.nestShield) gens++;
-        const period = (boss?.locked && !boss.dying && boss.def.phases[boss.phase].nestPeriod) || T.enemy.nestPeriod;
+        const period = (boss?.locked && !boss.dying && hasten(sim, boss.def.phases[boss.phase].nestPeriod)) || T.enemy.nestPeriod;
         if ((sim.frame + c * 43) % period !== 0 || y < 8) continue;
         if (mites < 0) mites = sim.enemies.reduce((n, e) => n + (e.def.behavior === 'mite' ? 1 : 0), 0);
         if (mites >= T.enemy.miteCap) continue;
@@ -477,14 +480,14 @@ export function stepBoss(sim: Sim): void {
     }
     const p = b.def.phases[b.phase];
     if (b.waveT > 0) b.waveT--;
-    if (b.locked && p.wavePeriod && sim.frame % p.wavePeriod === 0) {
+    if (b.locked && p.wavePeriod && sim.frame % hasten(sim, p.wavePeriod) === 0) {
       // Slag wave: the vents glow, and the dark stretch is where to stand.
       b.waveT = 56;
       b.waveGap = sim.rng.range(30, VIEW_W - 30);
       sim.events.push({ t: 'wave' });
     }
-    if (b.locked && p.burstPeriod && sim.frame % p.burstPeriod === 0) {
-      radial(sim, b.cx, b.cy, p.burstCount ?? 8, 1.2);
+    if (b.locked && p.burstPeriod && sim.frame % hasten(sim, p.burstPeriod) === 0) {
+      radial(sim, b.cx, b.cy, (p.burstCount ?? 8) + (sim.threat >> 1), 1.2);
       sim.events.push({ t: 'enemyShoot', x: b.cx, y: b.cy });
     }
     if (b.coreCells === 0) {

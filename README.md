@@ -17,6 +17,22 @@ SINGLE=1 npx vite build  # dist-single/index.html, everything inlined in one fil
 
 Add `#seed-1234` to the URL to replay the same run.
 
+## Modes
+
+The game opens on a title screen: **Campaign**, **Endless Run** (the original mode), **Boss Lab** and **How to Play**. `#run` in the URL skips straight to an endless run, `#lab` to the Boss Lab.
+
+### Campaign
+
+You are a dead debtor stored in a ship Core, bought at auction by THE TALLY to demolish the Heap, a dead orbital city. Fourteen contracts in order (replayable): a training flight, Demolition Sites, Havoc / Rampage / Tonnage targets, and the six bosses. The story is told in the contract briefs and in the statement of account after each flight.
+
+- **Start** in the hangar with one Junk Wrecking Ram and nothing else. Fit grafts to the six hardpoints in the Workshop, read the contract, fly.
+- **In the field** grafts are not bolted on: flying over one stows it in the hold. You fly with what you fitted. Three Rattles and you are towed home with your stowed grafts and half your scrap and Cells.
+- **Workshop.** FUSE two of the same graft at the same quality into one of the next quality (costs scrap; the top tier also costs a Relic). TUNE raises a graft's level with Cells (+15% damage per level). MELT turns a graft into scrap. The hold takes 42 grafts.
+- **Steeper bosses.** Core hit points grow 1.3x per Threat (past the 255 cap the core is plated instead), guns, bays and bursts fire about 10% faster per Threat, bursts gain shots, and repair-wing reserves grow with Threat.
+- **Sites draw fighters.** A Site goes through five fighter-wave stages across its clock: each stage brings waves sooner, with a wider drone V and extra rammers. Campaign Sites get a longer clock and an easier wreck line in the early chapters.
+- Tunables: `tuning.campaign` (hull, fuse and tune costs, site clock and goal per chapter), `tuning.boss.ratePerThreat` / `rateMin` / `reserveMax`, each boss's `hpPerThreat`, `tuning.run.siteWaveStages` / `siteWaveQuicken`. Contracts and story text are in `src/game/campaign.ts`.
+- `npx tsx scripts/campaign.ts [seed] [tries]` flies the whole campaign with the test bot.
+
 ## Controls
 
 | Action | Touch | Keyboard | Gamepad |

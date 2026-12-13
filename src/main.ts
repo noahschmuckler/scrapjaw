@@ -1,6 +1,8 @@
 import { Music } from './audio/music';
 import { Sfx } from './audio/sfx';
 import { InputManager } from './input/input';
+import * as C from './game/campaign';
+import { drawUi, forgeTap, newUi, Screen, uiRects } from './render/campaign';
 import { Fx } from './render/fx';
 import { BIOMES } from './sim/gen';
 import { drawHangar, Hangar, hangarRects, unlocked } from './render/hangar';
@@ -37,6 +39,27 @@ try {
 } catch {
   // No storage here (private mode, sandboxed frame): play on without saves.
 }
+// The campaign keeps its own save: the hold, the hardpoints, the contracts done and the debt.
+const CAMP_KEY = 'scrapjaw.campaign.v1';
+const camp: C.Save = C.newSave();
+try {
+  Object.assign(camp, JSON.parse(localStorage.getItem(CAMP_KEY) ?? '{}'));
+} catch {
+  // no storage: the campaign lasts as long as the page does
+}
+const saveCamp = (): void => {
+  try {
+    localStorage.setItem(CAMP_KEY, JSON.stringify(camp));
+  } catch {
+    // ignore
+  }
+};
+/** What is flying: nothing yet (title), an endless run (or a lab fight on top of one), or a campaign contract. */
+let mode: 'title' | 'endless' | 'campaign' = 'title';
+const ui = newUi();
+let flight: C.Flight | null = null;
+/** Once a contract is decided: the frame to show the statement, and how it went. */
+let ending: { at: number; won: boolean; why: string } | null = null;
 // Cores and paints unlock from the records; anything the save names that is not (or no longer) unlocked falls back to stock.
 const unlockables = [...CORES.map((c) => ({ id: 'core:' + c.id, name: c.name, need: c.need })), ...PAINTS.map((p) => ({ id: 'paint:' + p.id, name: p.name + ' PAINT', need: p.need }))];
 const isOpen = (id: string): boolean => unlocked(unlockables.find((u) => u.id === id)?.need, records);
@@ -65,8 +88,8 @@ let banked = { tonnage: 0, kills: 0 };
 let toast = '';
 function save(): void {
   settings.lab = { picks: lab.picks, rarity: lab.rarity, boss: lab.boss, threat: lab.threat };
-  if (lab.running) {
-    // A lab fight is a test, not a run: keep the settings, leave the records alone.
+  if (lab.running || mode !== 'endless') {
+    // A lab fight is a test and a contract has its own books: keep the settings, leave the records alone.
     settings.muted = sfx.muted;
     settings.music = music.on;
     settings.autoFire = input.autoFire;
@@ -108,7 +131,7 @@ function begin(): void {
   renderer.reset();
   renderer.setLook(sim.core.id, settings.paint);
   // Handy for poking at the sim from the console.
-  hooks.scrapjaw = { sim, fx, input, records, hangar, music };
+  hooks.scrapjaw = { sim, fx, input, records, hangar, music, camp, ui, flight };
 }
 
 /**
@@ -162,6 +185,8 @@ const setLab = (open: boolean): void => {
 const startLab = (): void => {
   save();
   lab.running = true;
+  mode = 'endless';
+  flight = null;
   sim = new Sim(newSeed(), { core: settings.core, seen: [...records.seen] });
   sim.ship.grafts.fill(null);
   lab.picks.forEach((id, i) => id && attach(sim, i, makeGraft(id, lab.rarity, [], '', lab.threat)));
@@ -172,7 +197,95 @@ const startLab = (): void => {
   begin();
   fx.banner = { text: sim.boss?.def.name ?? 'BOSS', sub: 'BOSS LAB - THREAT ' + lab.threat, life: 120 };
 };
+const setScreen = (s: Screen): void => {
+  ui.screen = s;
+  input.panel = s ? uiRects(ui, camp) : null;
+};
+/** Fly a contract: the fitted grafts and nothing else; what you find goes in the hold. */
+const startMission = (): void => {
+  const m = C.MISSIONS[ui.sel];
+  lab.running = false;
+  mode = 'campaign';
+  sim = C.launch(m, camp, newSeed(), settings.core);
+  if (m.kind === 'boss') for (let k = 0; k < 4000 && !(sim.boss && sim.boss.bottomRow >= TOP + 8); k++) sim.step(NO_INPUT);
+  flight = new C.Flight(m, sim);
+  ending = null;
+  setScreen('');
+  begin();
+  fx.banner = { text: m.name, sub: C.CHAPTERS[m.chapter] + ' - CONTRACT ' + (ui.sel + 1), life: 150 };
+};
+/** Bank the haul, draw up the statement, and show it. */
+const endMission = (won: boolean, why: string): void => {
+  if (!flight) return;
+  ui.statement = C.settle(camp, flight.m, sim, won, why);
+  flight = null;
+  ending = null;
+  saveCamp();
+  setScreen('debrief');
+};
+const tell = (cards: string[]): void => {
+  ui.story = cards;
+  ui.page = 0;
+  setScreen('story');
+};
+/** A tap or key on one of the campaign / title screens. */
+const uiTap = (id: string): void => {
+  const sc = ui.screen;
+  if (id.startsWith('key:')) {
+    const k = id.slice(4);
+    const primary: Partial<Record<Screen, string>> = { title: 'campaign', story: 'next', brief: 'fly', debrief: 'next', pause: 'resume', hangar: 'brief', how: 'back' };
+    const back: Partial<Record<Screen, string>> = { how: 'back', brief: 'back', hangar: 'title', pause: 'resume' };
+    if (k === 'enter' || k === ' ') id = primary[sc] ?? '';
+    else if (k === 'escape') id = back[sc] ?? '';
+    else if (sc === 'title' && k >= '1' && k <= '4') id = ['campaign', 'endless', 'lab', 'how'][Number(k) - 1];
+    else if (sc === 'hangar' && k === 'tab') id = 'tab:' + (ui.tab === 'missions' ? 'workshop' : 'missions');
+    else if (sc === 'hangar' && ui.tab === 'missions' && (k === 'arrowdown' || k === 's')) id = 'mis:' + Math.min(C.MISSIONS.length - 1, ui.sel + 1);
+    else if (sc === 'hangar' && ui.tab === 'missions' && (k === 'arrowup' || k === 'w')) id = 'mis:' + Math.max(0, ui.sel - 1);
+    else return;
+  }
+  const [kind, what] = id.split(':');
+  if (sc === 'title') {
+    if (kind === 'campaign') {
+      ui.sel = C.nextMission(camp);
+      ui.tab = 'missions';
+      if (!camp.intro) ((camp.intro = true), saveCamp(), tell(C.INTRO));
+      else setScreen('hangar');
+    } else if (kind === 'endless') {
+      mode = 'endless';
+      lab.running = false;
+      setScreen('');
+      restart();
+    } else if (kind === 'lab') (setScreen(''), setLab(true));
+    else if (kind === 'how') setScreen('how');
+  } else if (sc === 'how') setScreen('title');
+  else if (sc === 'story') {
+    if (ui.page < ui.story.length - 1) ui.page++;
+    else setScreen('hangar');
+  } else if (sc === 'pause') {
+    if (kind === 'resume') setScreen('');
+    else if (kind === 'abort') endMission(false, 'CONTRACT ABANDONED');
+  } else if (sc === 'brief') {
+    if (kind === 'fly') startMission();
+    else setScreen('hangar');
+  } else if (sc === 'debrief') {
+    const st = ui.statement;
+    if (st?.won) ui.sel = C.nextMission(camp);
+    ui.tab = st && st.grafts.length ? 'workshop' : 'missions';
+    ui.item = Math.max(0, camp.inv.length - 1);
+    if (st?.finale) tell(C.EPILOGUE);
+    else setScreen('hangar');
+  } else if (sc === 'hangar') {
+    if (kind === 'tab') ui.tab = what as 'missions' | 'workshop';
+    else if (kind === 'title') return setScreen('title');
+    else if (kind === 'mis') ui.sel = Number(what);
+    else if (kind === 'brief') {
+      if (C.isOpen(camp, ui.sel)) return setScreen('brief');
+    } else if (ui.tab === 'workshop' && forgeTap(ui, camp, id)) saveCamp();
+    setScreen('hangar'); // the buttons depend on the tab and the hold
+  }
+};
 const restart = (): void => {
+  if (mode === 'campaign') return setScreen('pause');
   if (lab.running) return startLab();
   save();
   sim = new Sim(newSeed(), { core: settings.core, seen: records.seen });
@@ -185,20 +298,21 @@ const setHangar = (open: boolean): void => {
 };
 input.onToggle = (id) => {
   if (id === 'dbg') dbg.on = !dbg.on;
-  else if (id === 'ship') setHangar(true);
+  else if (id === 'ship') mode === 'campaign' ? setScreen('pause') : setHangar(true);
   else if (!sfx.muted && music.on) music.on = false; // SND cycles: everything, effects only, silence
   else if (!sfx.muted) sfx.muted = true;
   else (sfx.muted = false), (music.on = true);
 };
 input.onPanel = (id) => {
+  if (ui.screen) return uiTap(id);
   if (lab.open) {
     const go = labTap(lab, id);
     input.panel = labRects(lab);
     if (go === 'fight') (setLab(false), startLab());
     else if (go === 'back') {
       setLab(false);
-      // Nothing to go back to after a finished lab fight: start an ordinary run.
-      if (lab.running && fight.end) ((lab.running = false), restart());
+      // Nothing to go back to after a finished lab fight, or when the lab was opened from the title.
+      if (mode !== 'endless' || (lab.running && fight.end)) ((lab.running = false), (mode = 'title'), setScreen('title'));
     }
     return;
   }
@@ -216,6 +330,7 @@ input.onPanel = (id) => {
     else if (k >= '4' && k <= '7') id = 'paint:' + PAINTS[Number(k) - 4].id;
     else if (k === 'enter') id = 'launch';
     else if (k === 'h' || k === 'escape') id = 'resume';
+    else if (k === 't') id = 'title';
     else return;
   }
   const [kind, what] = id.split(':');
@@ -223,6 +338,13 @@ input.onPanel = (id) => {
   else if (kind === 'paint' && isOpen(id)) {
     hangar.paint = settings.paint = what;
     renderer.setLook(sim.core.id, what);
+  } else if (kind === 'title') {
+    settings.core = hangar.core;
+    setHangar(false);
+    save();
+    lab.running = false;
+    mode = 'title';
+    setScreen('title');
   } else if (kind === 'launch') {
     lab.running = false;
     settings.core = hangar.core;
@@ -240,11 +362,15 @@ sfx.muted = settings.muted;
 music.on = settings.music;
 if (settings.autoFire) input.autoFire = true;
 begin();
-// "#lab" in the URL opens straight into the Boss Lab.
+// The title comes first. "#lab" opens straight into the Boss Lab, "#seed-N" or "#run" straight into an endless run.
 if (location.hash === '#lab') setLab(true);
+else if (m || location.hash === '#run') mode = 'endless';
+else setScreen('title');
+window.addEventListener('pagehide', saveCamp);
 window.addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => document.hidden && save());
 
+let goal = '';
 let last = performance.now();
 let acc = 0;
 
@@ -257,7 +383,7 @@ function frame(now: number): void {
 
   // Fixed 60Hz sim, decoupled from the display's refresh rate.
   let steps = 0;
-  if (hangar.open || lab.open) acc = 0; // paused
+  if (hangar.open || lab.open || ui.screen) acc = 0; // paused
   while (acc >= STEP_MS && steps < 4) {
     acc -= STEP_MS;
     steps++;
@@ -273,6 +399,15 @@ function frame(now: number): void {
       fx.handle(sim.events, sim.ship.x, sim.ship.y, sim.ship.dashT > 0);
       sfx.handle(sim.events);
       if (input.touchSeen) buzz();
+      if (flight) {
+        const p = flight.step();
+        if (p.state !== 'flying' && !ending) {
+          ending = { at: sim.frame + (p.state === 'won' ? 150 : 70), won: p.state === 'won', why: p.why };
+          fx.banner = { text: ending.won ? 'CONTRACT COMPLETE' : 'TOWED HOME', sub: ending.won ? 'THE TALLY IS DOING THE ARITHMETIC' : p.why, life: 150 };
+        }
+        goal = p.goal;
+        if (ending && sim.frame >= ending.at) endMission(ending.won, ending.why);
+      }
       if (lab.running && !fight.end) {
         const b = sim.boss;
         if (b?.locked && !fight.start) fight.start = sim.frame;
@@ -296,7 +431,7 @@ function frame(now: number): void {
     toast = '';
   }
 
-  music.update({ havoc: sim.havoc, rampage: sim.rampage > 0, boss: !!sim.boss?.locked && !sim.boss.dying, biome: sim.biome, quiet: hangar.open }, sfx.muted);
+  music.update({ havoc: sim.havoc, rampage: sim.rampage > 0, boss: !!sim.boss?.locked && !sim.boss.dying, biome: sim.biome, quiet: hangar.open || !!ui.screen }, sfx.muted);
   renderer.audioStatus = sfx.status;
   renderer.soundLabel = sfx.muted ? 'OFF' : music.on ? 'SND' : 'SFX';
   renderer.draw(sim, fx, input, dbg, sfx.muted);
@@ -305,7 +440,20 @@ function frame(now: number): void {
     const s = Math.floor((sim.frame - fight.start) / 60);
     renderer.text(`LAB ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, 4, 66, '#ff7aa8');
   }
-  if (lab.open) drawLab(renderer, lab, input.touchSeen, Math.floor(now / 16));
+  if (flight && !ui.screen) {
+    // The contract, the hull and the hold, under the buttons.
+    renderer.text(goal, 4, 44, '#ffd700');
+    renderer.text('HULL ' + 'I'.repeat(flight.hull) + '.'.repeat(Math.max(0, 3 - flight.hull)) + '   STOWED ' + sim.stowed.length, 4, 52, flight.hull <= 1 ? '#ff7aa8' : '#c6cbd9');
+    if (flight.m.kind === 'tutorial' && !ending) {
+      const k = sim.tonnage < 300 ? 0 : sim.tonnage < 900 ? 1 : sim.tonnage < 1500 ? 2 : sim.tonnage < 2000 ? 3 : 4;
+      const tips = input.touchSeen
+        ? ['DRAG YOUR LEFT THUMB TO FLY. THE GUN FIRES ITSELF.', 'TAP SMASH TO RAM THROUGH WHAT IS IN FRONT OF YOU.', 'CUT THE SUPPORTS. WHAT HANGS, FALLS.', 'BLUE CELLS FILL THE METER. TAP IT WHEN IT GLOWS.', 'GRAFTS YOU FIND GO IN THE HOLD FOR THE WORKSHOP.']
+        : ['WASD OR ARROWS TO FLY. J FIRES (F FOR AUTO-FIRE).', 'L TO SMASH: RAM THROUGH WHAT IS IN FRONT OF YOU.', 'CUT THE SUPPORTS. WHAT HANGS, FALLS.', 'BLUE CELLS FILL THE METER. SPACE WHEN IT GLOWS.', 'GRAFTS YOU FIND GO IN THE HOLD FOR THE WORKSHOP.'];
+      renderer.text(tips[k], VIEW_W / 2, 300, (now >> 9) & 1 ? '#ffffff' : '#5ef2ff', 'center');
+    }
+  }
+  if (ui.screen) drawUi(renderer, ui, camp, input.touchSeen, Math.floor(now / 16));
+  else if (lab.open) drawLab(renderer, lab, input.touchSeen, Math.floor(now / 16));
   else if (hangar.open) drawHangar(renderer, hangar, records, sim.core.id, input.touchSeen, Math.floor(now / 16));
   requestAnimationFrame(frame);
 }

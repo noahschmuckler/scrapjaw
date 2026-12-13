@@ -26,7 +26,7 @@
    "...AA.AAAA....AAAA.AA..."
   ],
   "coreHp": 150,
-  "hpPerThreat": 1.25,
+  "hpPerThreat": 1.3,
   "phases": [
    {
     "bayPeriod": 250,
@@ -84,7 +84,7 @@
    "V.VV.VV.VV.VV.....VV.VV.VV.VV.VV"
   ],
   "coreHp": 160,
-  "hpPerThreat": 1.25,
+  "hpPerThreat": 1.3,
   "phases": [
    {
     "gunPeriod": 200,
@@ -144,7 +144,7 @@
    "HMMH................HMMH"
   ],
   "coreHp": 160,
-  "hpPerThreat": 1.25,
+  "hpPerThreat": 1.3,
   "phases": [
    {
     "gunPeriod": 190,
@@ -204,7 +204,7 @@
    "...OO.OO........OO.OO..."
   ],
   "coreHp": 170,
-  "hpPerThreat": 1.25,
+  "hpPerThreat": 1.3,
   "phases": [
    {
     "gunPeriod": 200,
@@ -270,7 +270,7 @@
    "......HHHH....HHHH......"
   ],
   "coreHp": 180,
-  "hpPerThreat": 1.25,
+  "hpPerThreat": 1.3,
   "phases": [
    {
     "gunPeriod": 180
@@ -325,7 +325,7 @@
    "...AAA.AA.A..A.AA.AAA..."
   ],
   "coreHp": 190,
-  "hpPerThreat": 1.25,
+  "hpPerThreat": 1.3,
   "phases": [
    {
     "gunPeriod": 180,

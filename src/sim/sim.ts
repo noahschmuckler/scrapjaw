@@ -42,6 +42,10 @@ export interface SimOpts {
   core?: string;
   /** Signature grafts this player has bolted on before: they have joined the general drop pool. */
   seen?: string[];
+  /** Campaign: grafts picked up in the field go into the hold instead of onto the ship. */
+  stow?: boolean;
+  /** Campaign: the ship flies exactly this loadout (one entry per hardpoint) instead of the starter graft. */
+  loadout?: (Graft | null)[];
 }
 
 export interface Input {
@@ -101,6 +105,7 @@ export type SimEvent =
   | { t: 'mend'; x: number; y: number }
   | { t: 'huskScrap'; x: number; y: number }
   | { t: 'warn' }
+  | { t: 'siteWave'; stage: number }
   | { t: 'swapPrompt' }
   | { t: 'enemyHit'; x: number; y: number }
   | { t: 'enemyDie'; x: number; y: number }
@@ -109,6 +114,7 @@ export type SimEvent =
   | { t: 'charge'; x: number; y: number }
   | { t: 'launch'; x: number; y: number }
   | { t: 'bossPhase'; phase: number }
+  | { t: 'stow'; x: number; y: number; rarity: number }
   | { t: 'coreHit'; x: number; y: number; frac: number }
   | { t: 'coreBreak'; x: number; y: number; stage: number }
   | { t: 'wing'; x: number; side: number }
@@ -177,14 +183,16 @@ export interface BossState {
   rush: boolean;
   /** Frames the core keeps flinching after a hit. */
   hurt: number;
+  /** Core plating: damage to the core is divided by this (how Threat scales a core past what one cell can hold). */
+  tough: number;
 }
 
 /** `loop` = full laps of the six biomes: each lap the bosses bring one more wing. */
-export const newBoss = (def: BossDef, bottomRow: number, live: boolean, loop: number): BossState => ({
+export const newBoss = (def: BossDef, bottomRow: number, live: boolean, loop: number, threat = 0): BossState => ({
   def, bottomRow, h: def.rows.length, entered: live, locked: live,
   gens: 0, coreHp: 0, coreCells: 0, coreMax: 0, phase: 0, dying: 0, cacheGroup: 0,
   firstKill: false, rerolled: false, waveT: 0, waveGap: 135, done: false, cx: 135, cy: 60,
-  reserve: Math.min(T.boss.reserveMax, T.boss.reserve + loop), exposeT: 0, side: 1, coreRow: -1, door: null, quarter: 3, rush: false, hurt: 0,
+  reserve: Math.min(T.boss.reserveMax, T.boss.reserve + loop + (threat >> 1)), exposeT: 0, side: 1, coreRow: -1, door: null, quarter: 3, rush: false, hurt: 0, tough: 1,
 });
 
 /** A Demolition Site: the camera locks on a huge structure until it is wrecked or time runs out. */
@@ -199,6 +207,8 @@ export interface SiteState {
   /** Fraction of the structure still standing. */
   integrity: number;
   done: boolean;
+  /** Fighter wave stage (0 = quiet): the longer the Site stands, the more it draws. */
+  stage: number;
 }
 
 const MAX_BULLETS = 384;
@@ -305,6 +315,14 @@ export class Sim {
   mendBank = 0;
   meter = 0;
   tonnage = 0;
+  /** Campaign: picked-up grafts are stowed, not fitted. */
+  stow = false;
+  stowed: Graft[] = [];
+  /** Everything collected this run, whatever was then spent. */
+  scrapTotal = 0;
+  cellTotal = 0;
+  rampages = 0;
+  peakHavoc = 1;
   havocChain = 0;
   havocTimer = 0;
   rattles = 0;
@@ -323,8 +341,10 @@ export class Sim {
     this.core = CORES.find((c) => c.id === opts.core) ?? CORES[0];
     this.bodyHalf = this.core.bodyHalf;
     this.seen = (opts.seen ?? []).slice();
+    this.stow = !!opts.stow;
     // OPEN: the run starts with one Standard Vulcan Pod so the wear/Mend loop is live from the first second.
-    this.ship.grafts[2] = makeGraft('vulcan', STANDARD);
+    if (opts.loadout) opts.loadout.forEach((g, i) => (this.ship.grafts[i] = g));
+    else this.ship.grafts[2] = makeGraft('vulcan', STANDARD);
 
   }
 
@@ -344,6 +364,7 @@ export class Sim {
   bumpHavoc(): void {
     this.havocChain++;
     this.havocTimer = T.havoc.decayFrames;
+    if (this.havoc > this.peakHavoc) this.peakHavoc = this.havoc;
   }
 
   /** Stress dealt by one hit at the current Threat. */
@@ -369,6 +390,7 @@ export class Sim {
     if (input.rampage && this.rampage === 0 && this.meter >= T.cargo.meterMax) {
       this.meter = 0;
       this.rampage = T.rampage.frames;
+      this.rampages++;
       this.events.push({ t: 'rampage', on: true });
     }
 
@@ -651,6 +673,7 @@ export class Sim {
       if (type === Dmg.Bullet) this.events.push({ t: 'clang', x, y });
       return HIT_IMMUNE;
     }
+    if (m === BOSSCORE && this.boss && this.boss.tough > 1) dmg = this.rng.roundP(dmg / this.boss.tough);
     if (dmg <= 0) return HIT_IMMUNE;
     if (dmg >= w.hp[i]) {
       w.remove(i);
@@ -1281,8 +1304,8 @@ export class Sim {
   }
 
   private collect(kind: Debris, val: number): void {
-    if (kind === Debris.Scrap) addScrap(this, val);
-    else if (kind === Debris.Cell) this.meter = Math.min(T.cargo.meterMax, this.meter + val);
+    if (kind === Debris.Scrap) (addScrap(this, val), (this.scrapTotal += val));
+    else if (kind === Debris.Cell) (this.cellTotal += val), (this.meter = Math.min(T.cargo.meterMax, this.meter + val));
     else if (kind === Debris.Relic) this.relics = Math.min(T.relic.max, this.relics + val);
     this.tonnage += val * this.havoc;
     this.events.push({ t: 'pickup', kind });

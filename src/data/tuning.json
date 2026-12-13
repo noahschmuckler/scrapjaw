@@ -79,7 +79,9 @@
   "densityPerThreat": 0.06,
   "densityCap": 1.6,
   "sapperEvery": 4,
-  "eliteEvery": 5
+  "eliteEvery": 5,
+  "siteWaveStages": 5,
+  "siteWaveQuicken": 0.22
  },
  "graft": {
   "baseDurability": 100,
@@ -121,9 +123,9 @@
   "shutterOpen": 130,
   "regrowFrames": 360,
   "eliteHp": 3,
-  "bulkheadPerThreat": 1.2,
+  "bulkheadPerThreat": 1.3,
   "bulkheadDepth": 2,
-  "bulkheadMaxHp": 48
+  "bulkheadMaxHp": 96
  },
  "rampage": {
   "frames": 480,
@@ -150,12 +152,22 @@
  "boss": {
   "exposeFrames": 420,
   "exposePerThreat": 30,
-  "exposeMin": 240,
+  "exposeMin": 200,
   "reserve": 3,
-  "reserveMax": 5,
+  "reserveMax": 6,
   "wingSpeed": 1,
   "doorFrames": 6,
   "breakBurst": 14,
-  "breakCells": 3
+  "breakCells": 3,
+  "ratePerThreat": 0.9,
+  "rateMin": 0.5
+ },
+ "campaign": {
+  "hull": 3, "siteTime": [1.6, 1.4, 1.3, 1.2], "siteGoal": [0.32, 0.28, 0.24, 0.2],
+  "fuseScrap": [40, 90, 200, 400],
+  "tuneCells": 8,
+  "maxLevel": 10,
+  "scrapValue": 5,
+  "debt": 1000000
  }
 }

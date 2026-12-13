@@ -197,6 +197,15 @@ export class Fx {
           this.rings.push({ x: e.x, y: e.y, r: 2, max: 50, color: '#ffffff' });
           this.burst(e.x, e.y, 46, 4.5, 44, ['#ffffff', '#ff7aa8', '#ff2e6c', '#5ef2ff'], 2);
           break;
+        case 'siteWave':
+          this.addShake(2);
+          this.flash = Math.max(this.flash, 0.15);
+          this.flashColor = '#ff2e6c';
+          break;
+        case 'stow':
+          this.rings.push({ x: e.x, y: e.y, r: 2, max: 18, color: '#7df29a' });
+          this.burst(e.x, e.y, 12, 2.2, 22, ['#7df29a', '#ffffff']);
+          break;
         case 'wing':
           this.addShake(2.5);
           break;

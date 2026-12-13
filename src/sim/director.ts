@@ -69,11 +69,35 @@ export class Director {
     this.queue = [];
     this.sequence = ['boss'];
     this.leg = 0;
+    this.fixed = true;
     sim.sector = boss + 1;
     sim.threat = threat;
     sim.biome = boss % BIOMES.length;
     this.startLeg(sim);
     this.queue.splice(0, T.run.bossGapRows - 2);
+  }
+
+  /** Campaign: the sector never advances; the legs just repeat at the Threat the mission set. */
+  fixed = false;
+  /** Tutorial: nobody shoots back. */
+  calm = false;
+  /** Campaign: Sites get a longer clock while the hold is still thin. */
+  siteTime = 1;
+  siteGoal: number = T.run.siteGoal;
+
+  /** Campaign: fly this sequence of legs in this biome at this Threat, round and round. */
+  mission(sim: Sim, sequence: LegType[], biome: number, threat: number, calm = false, siteTime = 1, siteGoal: number = T.run.siteGoal): void {
+    this.siteTime = siteTime;
+    this.siteGoal = siteGoal;
+    this.queue = [];
+    this.sequence = sequence;
+    this.leg = 0;
+    this.fixed = true;
+    this.calm = calm;
+    sim.sector = biome + 1;
+    sim.threat = threat;
+    sim.biome = biome;
+    this.startLeg(sim);
   }
 
   /** Begin leg `this.leg` of the sector. */
@@ -100,6 +124,10 @@ export class Director {
   }
 
   private nextLeg(sim: Sim): void {
+    if (this.fixed) {
+      this.leg = (this.leg + 1) % this.sequence.length;
+      return this.startLeg(sim);
+    }
     if (++this.leg >= this.sequence.length) {
       // Boss wrecked and the cache dealt with: next sector, next biome.
       this.leg = 0;
@@ -131,7 +159,7 @@ export class Director {
       const len = this.legType === 'flow' ? T.run.flowFrames : T.run.wreckFrames;
       if (this.legFrames === len >> 1 && this.legType === 'flow') this.cacheDue = true;
       if (++this.legFrames >= len) this.nextLeg(sim);
-      if (--this.waveT <= 0) this.wave(sim, 1);
+      if (--this.waveT <= 0 && !this.calm) this.wave(sim, 1);
     } else if (this.legType === 'site') {
       if (site?.locked && !site.done) this.stepSite(sim);
       // Brought down before the camera ever locked on it (its supports were cut on the way in): that still counts.
@@ -167,9 +195,12 @@ export class Director {
       if (row?.mark && this.legType === 'boss') {
         const def = this.bossDef(sim);
         if (!sim.boss) {
-          sim.boss = newBoss(def, -1, false, sim.loop);
+          sim.boss = newBoss(def, -1, false, sim.loop, sim.threat);
         }
-        const hp = Math.min(255, Math.round(def.coreHp * Math.pow(def.hpPerThreat, sim.threat)));
+        // A cell holds at most 255 hit points; past that, the core is plated instead (damage is divided).
+        const want = def.coreHp * Math.pow(def.hpPerThreat, sim.threat);
+        const hp = Math.min(255, Math.round(want));
+        sim.boss.tough = Math.max(1, want / 255);
         const keel = keelHp(sim);
         for (let c = 0; c < COLS; c++) {
           if (w.mat[c] === BOSSCORE) w.hp[c] = hp;
@@ -177,7 +208,7 @@ export class Director {
         }
         if (row.mark === 2) sim.boss.entered = true;
       } else if (row?.mark && this.legType === 'site') {
-        if (!sim.site) sim.site = { bottomRow: -1, entered: false, locked: false, initial: 0, turrets0: 0, timer: T.run.siteFrames, integrity: 1, done: false };
+        if (!sim.site) sim.site = { bottomRow: -1, entered: false, locked: false, initial: 0, turrets0: 0, timer: Math.round(T.run.siteFrames * this.siteTime), integrity: 1, done: false, stage: 0 };
         if (row.mark === 2) sim.site.entered = true;
       }
       const b = sim.boss;
@@ -243,12 +274,22 @@ export class Director {
 
   private stepSite(sim: Sim): void {
     const s = sim.site!;
-    if (--this.waveT <= 0) this.wave(sim, T.run.siteWaveMul);
+    const total = Math.round(T.run.siteFrames * this.siteTime);
+    // The longer it stands, the more fighters it draws: each stage brings waves sooner and bigger.
+    const stage = Math.min(T.run.siteWaveStages, 1 + Math.floor(((total - s.timer) * T.run.siteWaveStages) / total));
+    if (stage !== s.stage) {
+      s.stage = stage;
+      if (stage > 1) {
+        sim.events.push({ t: 'siteWave', stage });
+        this.waveT = Math.min(this.waveT, 45);
+      }
+    }
+    if (--this.waveT <= 0) this.wave(sim, T.run.siteWaveMul / (1 + T.run.siteWaveQuicken * (stage - 1)), stage - 1);
     if (sim.frame % 6 === 0) {
       const n = this.siteCount(sim);
       s.integrity = n.cells / Math.max(1, s.initial);
       // Wrecked: under the integrity goal, or every occupant dug out and destroyed.
-      if (s.integrity <= T.run.siteGoal || (s.turrets0 > 0 && n.turrets === 0)) {
+      if (s.integrity <= this.siteGoal || (s.turrets0 > 0 && n.turrets === 0)) {
         this.winSite(sim);
         return;
       }
@@ -260,23 +301,24 @@ export class Director {
     }
   }
 
-  private wave(sim: Sim, slow: number): void {
+  private wave(sim: Sim, slow: number, extra = 0): void {
     // Spawn density: +6% per Threat, capped.
     const density = Math.min(T.run.densityCap, 1 + T.run.densityPerThreat * sim.threat);
     this.waveT = Math.round((sim.rng.range(T.run.waveMin, T.run.waveMax) * slow) / density);
     this.waves++;
     const x0 = sim.rng.range(50, 220);
     // Swarm drones come in a V. From Threat 2, every few waves the leader is an Elite.
-    for (let k = -2; k <= 2; k++) {
-      const e = sim.spawn('drone', x0 + k * 15, -12 - Math.abs(k) * 11, Math.abs(k) * 0.35);
+    const half = 2 + ((extra + 1) >> 1);
+    for (let k = -half; k <= half; k++) {
+      const e = sim.spawn('drone', Math.max(14, Math.min(256, x0 + k * 15)), -12 - Math.abs(k) * 11, Math.abs(k) * 0.35);
       if (k === 0 && sim.threat >= 2 && this.waves % T.run.eliteEvery === 0) makeElite(e);
     }
     // Sappers: from Threat 1, or every wave in Sapper Season.
     if (sim.has('sapperseason') || (sim.threat >= 1 && this.waves % T.run.sapperEvery === 0)) {
       sim.spawn('sapper', sim.rng.chance(0.5) ? 20 : 250, -14);
     }
-    if (this.waves % T.run.rammerEvery === 0) {
-      const n = 1 + Math.min(2, sim.threat);
+    if (this.waves % T.run.rammerEvery === 0 || extra >= 3) {
+      const n = 1 + Math.min(2, sim.threat) + (extra >> 1);
       for (let k = 0; k < n; k++) sim.spawn('rammer', sim.rng.range(30, 240), -14 - k * 20, k);
     }
   }

@@ -724,8 +724,9 @@ export class Renderer {
       g.fillStyle = '#ffb347';
       g.fillRect(56, y + 8, Math.round(158 * Math.min(1, st.integrity)), 3);
       g.fillStyle = '#ffffff';
-      g.fillRect(56 + Math.round(158 * T.run.siteGoal), y + 6, 1, 7);
+      g.fillRect(56 + Math.round(158 * sim.director.siteGoal), y + 6, 1, 7);
       this.text('WRECK IT TO THE LINE - OR KILL EVERY TURRET', VIEW_W / 2, y + 14, '#949db5', 'center');
+      if (st.stage > 1) this.text('FIGHTER WAVE ' + st.stage + ' OF ' + T.run.siteWaveStages, VIEW_W / 2, y + 22, (t >> 3) & 1 ? '#ff2e6c' : '#ff7aa8', 'center');
     }
 
     // Banner.

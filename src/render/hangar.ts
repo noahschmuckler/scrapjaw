@@ -28,7 +28,8 @@ export function hangarRects(): Rect[] {
   PAINTS.forEach((p, k) => out.push({ id: 'paint:' + p.id, x: 15 + k * 62, y: 200, w: 54, h: 50 }));
   out.push({ id: 'launch', x: 24, y: 410, w: 106, h: 26 });
   out.push({ id: 'resume', x: 140, y: 410, w: 106, h: 26 });
-  out.push({ id: 'lab', x: 82, y: 452, w: 106, h: 20 });
+  out.push({ id: 'lab', x: 24, y: 452, w: 106, h: 20 });
+  out.push({ id: 'title', x: 140, y: 452, w: 106, h: 20 });
   return out;
 }
 
@@ -91,6 +92,14 @@ export function drawHangar(r: Renderer, h: Hangar, rec: Records, flying: string,
       r.text(p.name, mid, b.y + 30, open ? '#ffffff' : '#6b7694', 'center');
       if (!open) wrap(p.unlock, 13).forEach((l, k) => r.text(l, mid, b.y + 37 + k * 6, '#ffb347', 'center'));
     } else {
+      if (kind === 'title') {
+        g.fillStyle = '#4b5676';
+        g.fillRect(b.x, b.y, b.w, b.h);
+        g.fillStyle = '#151a30';
+        g.fillRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+        r.text(touch ? 'QUIT TO TITLE' : 'QUIT TO TITLE (T)', mid, b.y + 7, '#c6cbd9', 'center');
+        continue;
+      }
       if (kind === 'lab') {
         g.fillStyle = '#ff2e6c';
         g.fillRect(b.x, b.y, b.w, b.h);

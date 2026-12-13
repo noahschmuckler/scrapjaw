@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import { fly, housekeeping } from '../scripts/campaign';
+import { bot } from '../scripts/headless';
+import * as C from '../src/game/campaign';
+import { makeGraft } from '../src/sim/grafts';
+import { NO_INPUT, Sim, T } from '../src/sim/sim';
+
+const item = (id: string, rarity = 1, level = 0): C.Item => ({ id, rarity, level, affixes: [], quirk: '' });
+
+describe('campaign hold and workshop', () => {
+  it('starts with a junk ram on the nose and nothing else', () => {
+    const s = C.newSave();
+    expect(s.inv).toEqual([item('ram', 0)]);
+    expect(s.equip).toEqual([0, -1, -1, -1, -1, -1]);
+    const sim = C.launch(C.MISSIONS[0], s, 1, 'maw');
+    expect(sim.ship.grafts.map((g) => g?.def.id ?? '')).toEqual(['ram', '', '', '', '', '']);
+  });
+
+  it('fits grafts to hardpoints of their own kind', () => {
+    const s = C.newSave();
+    s.inv.push(item('vulcan'), item('vulcan'), item('vulcan'));
+    C.equip(s, 1);
+    C.equip(s, 2);
+    expect(s.equip.slice(1, 3)).toEqual([1, 2]);
+    C.equip(s, 3); // both wings full: takes the first
+    expect(s.equip.slice(1, 3)).toEqual([3, 2]);
+    C.unequip(s, 2);
+    expect(s.equip[2]).toBe(-1);
+  });
+
+  it('fuses two of the same graft into the next quality, for scrap', () => {
+    const s = C.newSave();
+    s.inv.push(item('vulcan', 1, 2), item('mortar'), item('vulcan', 1, 5));
+    C.equip(s, 3);
+    expect(C.canFuse(s, 1)).toBe(false); // no scrap
+    s.scrap = 500;
+    const cost = C.fuseCost(s.inv[1]).scrap;
+    const k = C.fuse(s, 1);
+    expect(s.inv[k]).toMatchObject({ id: 'vulcan', rarity: 2, level: 5 });
+    expect(s.inv.length).toBe(3);
+    expect(s.scrap).toBe(500 - cost);
+    // The fitted partner's hardpoint now holds the fused graft; the ram is still on the nose.
+    expect(s.inv[s.equip[1]]).toBe(s.inv[k]);
+    expect(s.inv[s.equip[0]].id).toBe('ram');
+    expect(C.canFuse(s, 2)).toBe(false); // a lone mortar
+  });
+
+  it('the top quality costs a Relic as well', () => {
+    const s = C.newSave();
+    s.inv.push(item('rail', 3), item('rail', 3));
+    s.scrap = 9999;
+    expect(C.canFuse(s, 1)).toBe(false);
+    s.relics = 1;
+    C.fuse(s, 1);
+    expect(s.relics).toBe(0);
+    expect(s.inv[1].rarity).toBe(4);
+    s.inv.push(item('rail', 4));
+    expect(C.canFuse(s, 1)).toBe(false); // nothing above it
+  });
+
+  it('tunes with Cells and melts for scrap', () => {
+    const s = C.newSave();
+    s.inv.push(item('mortar'));
+    s.cells = C.tuneCost(s.inv[1]);
+    C.tune(s, 1);
+    expect(s.inv[1].level).toBe(1);
+    expect(s.cells).toBe(0);
+    expect(C.canTune(s, 1)).toBe(false);
+    expect(C.toGraft(s.inv[1]).dmgMul).toBeGreaterThan(makeGraft('mortar', 1, [], '', 0).dmgMul);
+    C.equip(s, 1);
+    C.scrapItem(s, 0); // melt the ram: the mortar moves down a place and stays fitted
+    expect(s.inv.map((x) => x.id)).toEqual(['mortar']);
+    expect(s.inv[s.equip.find((e) => e >= 0)!].id).toBe('mortar');
+    expect(s.scrap).toBe(C.scrapValue(item('ram', 0)));
+    C.scrapItem(s, 0); // never the last one
+    expect(s.inv.length).toBe(1);
+  });
+});
+
+describe('campaign flights', () => {
+  it('stows grafts instead of bolting them on', () => {
+    const sim = new Sim(5, { stow: true, loadout: [null, null, null, null, null, null] });
+    const g = makeGraft('vulcan', 1, [], '', 0);
+    sim.pickups.push({ x: sim.ship.x, y: sim.ship.y, vx: 0, vy: 0, graft: g, life: 600, group: 0 } as never);
+    for (let k = 0; k < 5; k++) sim.step(NO_INPUT);
+    expect(sim.stowed).toEqual([g]);
+    expect(sim.ship.grafts.every((x) => !x)).toBe(true);
+    expect(sim.swap).toBeFalsy();
+  });
+
+  it('contracts are in order, and a won one banks the haul and opens the next', () => {
+    const s = C.newSave();
+    expect(C.isOpen(s, 0)).toBe(true);
+    expect(C.isOpen(s, 1)).toBe(false);
+    const r = fly(C.MISSIONS[0], s, 1);
+    expect(r.won).toBe(true);
+    expect(s.done).toEqual(['orient']);
+    expect(C.isOpen(s, 1)).toBe(true);
+    expect(s.inv.some((x) => x.id === 'vulcan')).toBe(true); // the first-time reward
+    expect(s.scrap).toBeGreaterThan(0);
+    expect(s.debt).toBeGreaterThan(T.campaign.debt); // the arithmetic never goes your way
+    housekeeping(s);
+    expect(s.equip.filter((e) => e >= 0).length).toBeGreaterThan(1);
+  });
+
+  it('three Rattles tows you home with half the haul', () => {
+    const s = C.newSave();
+    const m = C.MISSIONS[2];
+    const sim = C.launch(m, s, 3, 'maw');
+    const fl = new C.Flight(m, sim);
+    sim.step(NO_INPUT);
+    sim.rattles = T.campaign.hull;
+    sim.scrapTotal = 41;
+    const p = fl.step();
+    expect(p.state).toBe('lost');
+    const st = C.settle(s, m, sim, false, p.why);
+    expect(st.won).toBe(false);
+    expect(s.scrap).toBe(20);
+    expect(s.done).toEqual([]);
+  });
+
+  it('a timed contract runs out', () => {
+    const s = C.newSave();
+    const m = { ...C.MISSIONS[2], seconds: 2, target: 99 };
+    const sim = C.launch(m, s, 3, 'maw');
+    const fl = new C.Flight(m, sim);
+    let p = fl.step();
+    for (let k = 0; k < 130; k++) (sim.step(NO_INPUT), (p = fl.step()));
+    expect(p).toMatchObject({ state: 'lost', why: 'OUT OF TIME' });
+  });
+
+  it('the last contract clears the debt', () => {
+    const s = C.newSave();
+    const m = C.MISSIONS[C.MISSIONS.length - 1];
+    s.done = C.MISSIONS.slice(0, -1).map((x) => x.id);
+    const st = C.settle(s, m, C.launch(m, s, 1, 'maw'), true, '');
+    expect(st.finale).toBe(true);
+    expect(s.debt).toBe(0);
+    expect(C.finished(s)).toBe(true);
+  });
+
+  it('a campaign contract stays at its own Threat and biome', () => {
+    const m = C.MISSIONS.find((x) => x.id === 'cold')!;
+    const sim = C.launch(m, C.newSave(), 9, 'maw');
+    for (let k = 0; k < 9000; k++) sim.step(bot(sim));
+    expect(sim.threat).toBe(m.threat);
+    expect(sim.biome).toBe(m.biome);
+  });
+});
+
+describe('steeper bosses and Site waves', () => {
+  it('a Site draws bigger fighter waves the longer it stands', () => {
+    const m = C.MISSIONS.find((x) => x.kind === 'demolition')!;
+    const sim = C.launch(m, C.newSave(), 4, 'maw');
+    const stages: number[] = [];
+    let drones = 0, early = 0;
+    for (let k = 0; k < 9000 && !sim.events.some((e) => e.t === 'site'); k++) {
+      const before = sim.enemies.length;
+      sim.step(NO_INPUT);
+      sim.rattles = 0;
+      for (const e of sim.events) if (e.t === 'siteWave') stages.push(e.stage);
+      const grew = sim.enemies.length - before;
+      if (grew >= 5) (drones = Math.max(drones, grew), (early = early || grew));
+    }
+    expect(stages).toEqual([2, 3, 4, 5]);
+    expect(drones).toBeGreaterThan(early);
+  });
+
+  it('boss cores get tougher with Threat even past the cell hit-point cap', () => {
+    const tough = (threat: number): number => {
+      const sim = new Sim(1);
+      sim.director.bossTest(sim, 5, threat);
+      for (let k = 0; k < 4000 && !sim.boss?.locked; k++) sim.step(NO_INPUT);
+      return sim.boss!.tough;
+    };
+    expect(tough(0)).toBe(1);
+    expect(tough(6)).toBeGreaterThan(1.5);
+  });
+});
