@@ -129,14 +129,15 @@ describe('campaign flights', () => {
     expect(p).toMatchObject({ state: 'lost', why: 'OUT OF TIME' });
   });
 
-  it('the last contract clears the debt', () => {
+  it('the last contract ends the story, not the debt', () => {
     const s = C.newSave();
     const m = C.STORY[C.STORY.length - 1];
     s.done = C.STORY.slice(0, -1).map((x) => x.id);
     const st = C.settle(s, m, C.launch(m, s, 1, 'maw'), true, '');
     expect(st.finale).toBe(true);
-    expect(s.debt).toBe(0);
+    expect(s.debt).toBeGreaterThan(T.campaign.debt); // the account never closes
     expect(C.finished(s)).toBe(true);
+    expect(C.nextMission(s)).toBe(C.MISSIONS.length); // on to the open contracts
   });
 
   it('a campaign contract stays at its own Threat and biome', () => {
@@ -250,5 +251,88 @@ describe('the debt and the company', () => {
     const audit = C.launch(C.MISSIONS.find((x) => x.id === 'audit')!, s, 2);
     for (let k = 0; k < 4000 && !audit.boss; k++) audit.step(NO_INPUT);
     expect(audit.boss!.def.titan).toBeTruthy();
+  });
+});
+
+describe('open contracts and bounties', () => {
+  it('there are always three on offer once the story is done, and they are replaced when completed', () => {
+    const s = C.newSave();
+    const k = C.MISSIONS.length;
+    expect(C.isOpen(s, k)).toBe(false);
+    s.done = C.STORY.map((x) => x.id);
+    expect(C.isOpen(s, k)).toBe(true);
+    const first = [0, 1, 2].map((j) => C.missionAt(s, k + j));
+    // The first three show the range: a bounty, a run of Sites, a boss-capped job.
+    expect(first[0].kind).toBe('bounty');
+    expect(C.stagesOf(first[1])[0]).toMatchObject({ kind: 'demolition' });
+    expect(C.stagesOf(first[1])[0].count).toBeGreaterThan(1);
+    expect(C.stagesOf(first[2]).map((x) => x.kind).pop()).toBe('boss');
+    expect(C.missionAt(s, k).name).toBe(first[0].name); // the same seed gives the same contract
+    const sim = C.launch(first[0], s, 1);
+    const debt = s.debt;
+    C.settle(s, first[0], sim, true, '');
+    expect(s.jobs).toBe(1);
+    expect(s.done).not.toContain(first[0].id);
+    expect(C.missionAt(s, k).id).not.toBe(first[0].id);
+    expect(s.debt).toBeGreaterThan(debt);
+    // Every shape generates something flyable, and Threat keeps climbing.
+    for (let seed = 4; seed < 60; seed++) {
+      const m = C.openContract(seed, seed);
+      expect(C.stagesOf(m).length).toBeGreaterThan(0);
+      expect(m.name.length).toBeGreaterThan(3);
+      C.launch(m, s, seed).step(NO_INPUT);
+    }
+    expect(C.openContract(9, 40).threat).toBeGreaterThan(C.openContract(9, 0).threat);
+    expect(C.openContract(9, 4000).threat).toBe(T.campaign.openThreatMax);
+  });
+
+  it('a bounty target holds the top of the screen, fights, and drops its kit', () => {
+    const s = C.newSave();
+    const m = C.openContract(1, 0);
+    const sim = C.launch(m, s, 3);
+    const fl = new C.Flight(m, sim);
+    let p = fl.step();
+    let shots = 0, lowest = 0;
+    for (let k = 0; k < 1500; k++) {
+      sim.step(NO_INPUT);
+      sim.rattles = 0;
+      p = fl.step();
+      shots += sim.events.filter((e) => e.t === 'enemyShoot').length;
+      const e = sim.enemies.find((x) => x.def.behavior === 'bounty');
+      if (e) lowest = Math.max(lowest, e.y);
+    }
+    const prey = sim.enemies.find((x) => x.def.behavior === 'bounty')!;
+    expect(prey).toBeTruthy(); // still here after 25 seconds: it does not fly past
+    expect(lowest).toBeLessThan(260);
+    expect(shots).toBeGreaterThan(5);
+    expect(p.target!.hp).toBe(prey.max);
+    expect(p.state).toBe('flying');
+    sim.hurtEnemy(prey, 99999);
+    sim.step(NO_INPUT);
+    p = fl.step();
+    expect(p.state).toBe('won');
+    expect(sim.pickups.length).toBe(3);
+  });
+
+  it('a multi-stage contract moves from one job to the next', () => {
+    const s = C.newSave();
+    const m: C.Mission = { ...C.openContract(7, 0), stages: [{ kind: 'tonnage', target: 100, seconds: 60 }, { kind: 'demolition', count: 2 }, { kind: 'boss', boss: 0 }] };
+    const sim = C.launch(m, s, 5);
+    const fl = new C.Flight(m, sim);
+    sim.step(NO_INPUT);
+    sim.tonnage += 500;
+    expect(fl.step()).toMatchObject({ state: 'flying', stage: 1 });
+    for (let n = 0; n < 2; n++) {
+      sim.step(NO_INPUT);
+      sim.events.push({ t: 'site', won: true });
+      fl.step();
+    }
+    expect(fl.stage).toBe(2);
+    let boss = false;
+    for (let k = 0; k < 4000 && !boss; k++) (sim.step(NO_INPUT), (sim.rattles = 0), fl.step(), (boss = !!sim.boss));
+    expect(boss).toBe(true);
+    sim.step(NO_INPUT);
+    sim.events.push({ t: 'bossDie' } as never);
+    expect(fl.step().state).toBe('won');
   });
 });

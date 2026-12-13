@@ -6,8 +6,6 @@
  */
 import * as C from '../src/game/campaign';
 import { SLOTS } from '../src/sim/grafts';
-import { NO_INPUT } from '../src/sim/sim';
-import { TOP } from '../src/sim/world';
 import { bot } from './headless';
 
 export function housekeeping(s: C.Save): void {
@@ -30,7 +28,6 @@ export function housekeeping(s: C.Save): void {
 /** Fly one contract with the bot. */
 export function fly(m: C.Mission, s: C.Save, seed: number): { won: boolean; why: string; secs: number; st: C.Statement } {
   const sim = C.launch(m, s, seed, 'maw');
-  if (m.kind === 'boss') for (let k = 0; k < 4000 && !(sim.boss && sim.boss.bottomRow >= TOP + 8); k++) sim.step(NO_INPUT);
   const flight = new C.Flight(m, sim, C.hullOf(s));
   let p = flight.step();
   let f = 0;
@@ -62,5 +59,13 @@ if (isMain) {
       console.log('   (skipped: marked done so the run can continue)');
       s.done.push(m.id);
     } else if (!res.won) break;
+  }
+  // Then open contracts, for as long as asked.
+  for (let job = 0; job < Number(process.argv[4] ?? 0); job++) {
+    const slot = job % C.OFFERS;
+    const m = C.missionAt(s, C.MISSIONS.length + slot);
+    housekeeping(s);
+    const res = fly(m, s, seed++);
+    console.log(`${res.won ? 'WON ' : 'LOST'} ${m.name.padEnd(28)} T${m.threat} ${C.stagesOf(m).map((x) => x.kind).join('+').padEnd(26)} ${String(res.secs).padStart(4)}s ${res.why}  owed ${s.debt}`);
   }
 }

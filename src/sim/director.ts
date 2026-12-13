@@ -84,6 +84,8 @@ export class Director {
   fixed = false;
   /** Tutorial: nobody shoots back. */
   calm = false;
+  /** Campaign duels: nothing but open space scrolls in. */
+  empty = false;
   /** Campaign: Sites get a longer clock while the hold is still thin. */
   siteTime = 1;
   siteGoal: number = T.run.siteGoal;
@@ -186,11 +188,14 @@ export class Director {
     while (w.off >= 8) {
       w.off -= 8;
       if (this.queue.length === 0 && (this.legType === 'flow' || this.legType === 'wreck')) {
-        const easy = this.structures === 0;
-        this.pushChunk(genFlow(sim.rng, BIOMES[sim.biome], { cache: this.cacheDue, threat: sim.threat, easy, fuelMul: sim.has('doublefuel') ? 2 : 1 }));
-        this.pushGap(sim.rng.range(7, 13));
-        this.cacheDue = false;
-        this.structures++;
+        if (this.empty) this.pushGap(12);
+        else {
+          const easy = this.structures === 0;
+          this.pushChunk(genFlow(sim.rng, BIOMES[sim.biome], { cache: this.cacheDue, threat: sim.threat, easy, fuelMul: sim.has('doublefuel') ? 2 : 1 }));
+          this.pushGap(sim.rng.range(7, 13));
+          this.cacheDue = false;
+          this.structures++;
+        }
       }
       const row = this.queue.shift();
       w.shiftDown((mat, flags) => {

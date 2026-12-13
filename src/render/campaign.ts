@@ -1,6 +1,5 @@
 import { pal } from '../data/sprites';
 import * as C from '../game/campaign';
-import { BOSSES } from '../sim/gen';
 import { RARITIES, SLOTS } from '../sim/grafts';
 import { T } from '../sim/sim';
 import { VIEW_H, VIEW_W } from '../sim/world';
@@ -77,7 +76,7 @@ export function pickSlot(ui: Ui, s: C.Save, slot: number): void {
   ui.listPage = 0;
   ui.item = s.equip[slot] >= 0 ? s.equip[slot] : fitting(s, slot)[0] ?? -1;
 }
-const ROW = 17;
+const ROW = 16;
 
 export function uiRects(ui: Ui, s: C.Save): Rect[] {
   const out: Rect[] = [];
@@ -108,7 +107,7 @@ export function uiRects(ui: Ui, s: C.Save): Rect[] {
       ['tab:missions', 'tab:workshop', 'tab:staff', 'title'].forEach((id, k) => out.push({ id, x: 9 + k * 64, y: 34, w: 60, h: 18 }));
       if (ui.tab === 'staff') C.HULLS.forEach((h, k) => out.push({ id: 'core:' + h.core, x: 12 + k * 84, y: 226, w: 78, h: 60 }));
       else if (ui.tab === 'missions') {
-        C.MISSIONS.forEach((_, k) => out.push({ id: 'mis:' + k, x: 9, y: 60 + k * ROW, w: 252, h: ROW - 1 }));
+        for (let k = 0; k < C.missionCount; k++) out.push({ id: 'mis:' + k, x: 9, y: 60 + k * ROW, w: 252, h: ROW - 1 });
         wide('brief', 436, 30);
       } else {
         SLOTS.forEach((_, i) => out.push(slotBox(i)));
@@ -194,7 +193,7 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
     r.text('WRECK IT. WEAR IT.', mid, 122, '#ffb347', 'center', 2);
     r.text('A SALVAGE SHOOTER ABOUT OWING MONEY', mid, 144, '#949db5', 'center');
     const fresh = s.done.length === 0 && !s.intro;
-    btn('campaign', fresh ? 'NEW CAMPAIGN' : C.finished(s) ? 'CAMPAIGN (DEBT CLEARED)' : 'CONTINUE CAMPAIGN', '#ffb347', '#ffb347', fresh ? 'START WITH A JUNK RAM AND A DEBT' : `MISSION ${Math.min(s.done.length + 1, C.MISSIONS.length)} OF ${C.MISSIONS.length}   OWED ${s.debt}`);
+    btn('campaign', fresh ? 'NEW CAMPAIGN' : C.finished(s) ? 'CAMPAIGN (OPEN CONTRACTS)' : 'CONTINUE CAMPAIGN', '#ffb347', '#ffb347', fresh ? 'START WITH A JUNK RAM AND A DEBT' : C.finished(s) ? `JOBS DONE ${s.jobs}   OWED ${s.debt}` : `MISSION ${Math.min(s.done.length + 1, C.MISSIONS.length)} OF ${C.MISSIONS.length}   OWED ${s.debt}`);
     btn('endless', 'ENDLESS RUN', '#5ef2ff', '#5ef2ff', 'ONE SHIP, GRAFTS BOLT ON AS YOU FIND THEM');
     btn('lab', 'BOSS LAB', '#ff2e6c', '#ff7aa8', 'PICK A LOADOUT, PICK A BOSS');
     btn('how', 'HOW TO PLAY', '#4b5676', '#c6cbd9');
@@ -239,13 +238,13 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
     return;
   }
   if (ui.screen === 'brief') {
-    const m = C.MISSIONS[ui.sel];
-    r.text((m.grade ? 'SPECIAL CONTRACT' : `CONTRACT ${ui.sel + 1} OF ${C.STORY.length}`) + ` - ${C.CHAPTERS[m.chapter]}`, mid, 20, '#949db5', 'center');
-    r.text(m.name, mid, 34, m.kind === 'boss' ? '#ff7aa8' : '#ffffff', 'center', 2);
+    const m = C.missionAt(s, ui.sel);
+    r.text((m.open ? 'OPEN CONTRACT' : m.grade ? 'SPECIAL CONTRACT' : `CONTRACT ${ui.sel + 1} OF ${C.STORY.length}`) + ` - ${C.CHAPTERS[m.chapter]}`, mid, 20, '#949db5', 'center');
+    r.text(m.name, mid, 34, m.kind === 'boss' || m.kind === 'bounty' ? '#ff7aa8' : '#ffffff', 'center', m.name.length > 22 ? 1 : 2);
     r.text('FROM: THE TALLY', 18, 66, '#ffd700');
     let y = para(m.brief, 80);
     r.text('TERMS', 18, (y += 6), '#ffd700');
-    y = para([goalText(m), `${C.hullOf(s) > 3 ? 'FOUR' : 'THREE'} RATTLES AND YOU ARE TOWED HOME WITH HALF YOUR HAUL. THREAT ${m.threat}.`, s.done.includes(m.id) ? 'REPEAT CONTRACT: HALF FEE.' : `FEE ${m.bonus} SCRAP${m.reward ? ' AND ONE ' + C.defOf({ id: m.reward } as C.Item).name : ''}.`], y + 12, '#f1e08a');
+    y = para([...goalLines(m), `${C.hullOf(s) > 3 ? 'FOUR' : 'THREE'} RATTLES AND YOU ARE TOWED HOME WITH HALF YOUR HAUL. THREAT ${m.threat}.`, !m.open && s.done.includes(m.id) ? 'REPEAT CONTRACT: HALF FEE.' : `FEE ${m.bonus} SCRAP${m.reward ? ' AND ONE ' + C.defOf({ id: m.reward } as C.Item).name : ''}.`], y + 12, '#f1e08a');
     r.text('FLYING WITH', 18, (y += 6), '#ffd700');
     SLOTS.forEach((sl, i) => {
       const b = { id: '', x: 18 + i * 40, y: y + 12, w: 34, h: 34 };
@@ -261,7 +260,7 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
   if (ui.screen === 'debrief' && ui.statement) {
     const st = ui.statement;
     r.text('STATEMENT OF ACCOUNT', mid, 14, '#ffd700', 'center', 2);
-    r.text(C.MISSIONS[ui.sel].name + (st.won ? ' - CONTRACT COMPLETE' : ' - CONTRACT FAILED'), mid, 32, st.won ? '#7df29a' : '#ff7aa8', 'center');
+    r.text(st.name + (st.won ? ' - CONTRACT COMPLETE' : ' - CONTRACT FAILED'), mid, 32, st.won ? '#7df29a' : '#ff7aa8', 'center');
     let y = 52;
     st.lines.forEach(([k, v], i) => {
       const last = i === st.lines.length - 1;
@@ -340,21 +339,23 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
   }
   btn('title', 'TITLE', '#343d5c', '#949db5');
   if (ui.tab === 'missions') {
-    C.MISSIONS.forEach((m, k) => {
+    for (let k = 0; k < C.missionCount; k++) {
+      const m = C.missionAt(s, k);
       const b = rects.find((x) => x.id === 'mis:' + k)!;
       const open = C.isOpen(s, k), done = s.done.includes(m.id), sel = ui.sel === k;
       box(b, sel ? ((t >> 4) & 1 ? '#ffffff' : '#5ef2ff') : open ? '#343d5c' : '#1c2238');
-      const col = !open ? '#4b5676' : m.kind === 'boss' ? '#ff7aa8' : '#ffffff';
-      r.text(m.grade ? 'SP' : String(k + 1).padStart(2, '0'), b.x + 5, b.y + 5, open ? '#949db5' : '#4b5676');
-      r.text(open ? m.name : m.grade ? 'SPECIAL - NEEDS GRADE: ' + C.GRADES[m.grade].title : 'LOCKED', b.x + 18, b.y + 5, col);
-      r.text(open ? KIND[m.kind] : '', b.x + 150, b.y + 5, '#6b7694');
-      r.text(done ? 'DONE' : open ? 'OPEN' : '', b.x + b.w - 5, b.y + 5, done ? '#7df29a' : '#ffb347', 'right');
-    });
-    const m = C.MISSIONS[ui.sel];
-    let y = 60 + C.MISSIONS.length * ROW + 8;
-    r.text(C.CHAPTERS[m.chapter] + ' - THREAT ' + m.threat, 12, y, '#949db5');
-    for (const l of wrap(goalText(m), 62)) r.text(l, 12, (y += 9), '#f1e08a');
-    if (m.reward && !s.done.includes(m.id)) r.text('FIRST TIME: ' + C.defOf({ id: m.reward } as C.Item).name, 12, (y += 9), '#7df29a');
+      const col = !open ? '#4b5676' : m.kind === 'boss' || m.kind === 'bounty' ? '#ff7aa8' : '#ffffff';
+      r.text(m.open ? 'OP' : m.grade ? 'SP' : String(k + 1).padStart(2, '0'), b.x + 5, b.y + 5, open ? '#949db5' : '#4b5676');
+      r.text(open ? m.name : m.open ? 'OPEN CONTRACT - FINISH THE STORY FIRST' : m.grade ? 'SPECIAL - NEEDS GRADE: ' + C.GRADES[m.grade].title : 'LOCKED', b.x + 18, b.y + 5, col);
+      const n = C.stagesOf(m).length;
+      r.text(open ? (n > 1 ? n + ' STAGES' : KIND[m.kind]) : '', b.x + 160, b.y + 5, '#6b7694');
+      r.text(done ? 'DONE' : open ? (m.open ? 'THREAT ' + m.threat : 'OPEN') : '', b.x + b.w - 5, b.y + 5, done ? '#7df29a' : '#ffb347', 'right');
+    }
+    const m = C.missionAt(s, ui.sel);
+    let y = 60 + C.missionCount * ROW + 3;
+    r.text(C.CHAPTERS[m.chapter] + ' - THREAT ' + m.threat + (m.open ? ' - FEE ' + m.bonus + ' SCRAP' : ''), 12, y, '#949db5');
+    for (const l of goalLines(m).flatMap((x) => wrap(x, 62)).slice(0, 5)) r.text(l, 12, (y += 8), '#f1e08a');
+    if (m.reward && !s.done.includes(m.id)) r.text('FIRST TIME: ' + C.defOf({ id: m.reward } as C.Item).name, 12, (y += 8), '#7df29a');
     btn('brief', C.isOpen(s, ui.sel) ? 'READ THE CONTRACT' : 'LOCKED', C.isOpen(s, ui.sel) ? '#ffb347' : '#343d5c', C.isOpen(s, ui.sel) ? '#ffb347' : '#4b5676', touch ? '' : 'ENTER');
     return;
   }
@@ -438,15 +439,9 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
 }
 
 const blinkOn = (t: number): boolean => !!((t >> 4) & 1);
-const KIND: Record<C.MissionKind, string> = { tutorial: 'TRAINING', demolition: 'DEMOLITION', boss: 'BOSS', wanted: 'HEAT', havoc: 'HAVOC', rampage: 'RAMPAGE', tonnage: 'TONNAGE' };
-export function goalText(m: C.Mission): string {
-  switch (m.kind) {
-    case 'tutorial': return `GOAL: WRECK ${m.target} TONS. NO PATROLS, NO CLOCK.`;
-    case 'tonnage': return `GOAL: WRECK ${m.target} TONS IN ${m.seconds} SECONDS.`;
-    case 'havoc': return `GOAL: REACH HAVOC X${m.target} IN ${m.seconds} SECONDS.`;
-    case 'rampage': return `GOAL: TRIGGER RAMPAGE ${m.target} TIMES IN ${m.seconds} SECONDS.`;
-    case 'demolition': return 'GOAL: WRECK THE SITE TO THE LINE BEFORE ITS CLOCK RUNS OUT. FIGHTER WAVES GROW THE LONGER IT STANDS.';
-    case 'boss': return `GOAL: WRECK ${BOSSES[m.boss!]?.name ?? 'THE TITAN'}.`;
-    case 'wanted': return `GOAL: HOLD THREE STARS OF HEAT FOR ${m.target} SECONDS IN ALL. HAVOC X6 IS THREE STARS.`;
-  }
+const KIND: Record<C.MissionKind, string> = { tutorial: 'TRAINING', demolition: 'DEMOLITION', boss: 'BOSS', bounty: 'BOUNTY', wanted: 'HEAT', havoc: 'HAVOC', rampage: 'RAMPAGE', tonnage: 'TONNAGE' };
+/** What a contract asks, a line per stage. */
+export function goalLines(m: C.Mission): string[] {
+  const st = C.stagesOf(m);
+  return st.map((x, k) => (st.length > 1 ? `STAGE ${k + 1}: ` : 'GOAL: ') + C.stageText(x));
 }

@@ -158,6 +158,7 @@
   "exposePerThreat": 30,
   "exposeMin": 200,
   "reserve": 3,
+  "bountyHpPerThreat": 1.22,
   "reserveMax": 6,
   "wingSpeed": 1,
   "doorFrames": 6,
@@ -167,7 +168,7 @@
   "rateMin": 0.5
  },
  "campaign": {
-  "hull": 3, "siteTime": [1.6, 1.4, 1.3, 1.2], "siteGoal": [0.32, 0.28, 0.24, 0.2],
+  "hull": 3, "openThreat": 5, "openThreatEvery": 3, "openThreatMax": 8, "siteTime": [1.6, 1.4, 1.3, 1.2], "siteGoal": [0.32, 0.28, 0.24, 0.2],
   "fuseScrap": [40, 90, 200, 400],
   "tuneCells": 8,
   "maxLevel": 10,

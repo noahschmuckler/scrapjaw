@@ -65,6 +65,9 @@ let ending: { at: number; won: boolean; why: string } | null = null;
 const PORTAL = { x: VIEW_W / 2, y: 84, r: 15 };
 /** After NOT YET, the portal ignores the ship until it has flown clear. */
 let portalHold = false;
+/** The stage last announced, and the bounty target's health bar. */
+let stageWas = 0;
+let prey: C.Progress['target'];
 // Cores and paints unlock from the records; anything the save names that is not (or no longer) unlocked falls back to stock.
 const unlockables = [...CORES.map((c) => ({ id: 'core:' + c.id, name: c.name, need: c.need })), ...PAINTS.map((p) => ({ id: 'paint:' + p.id, name: p.name + ' PAINT', need: p.need }))];
 const isOpen = (id: string): boolean => unlocked(unlockables.find((u) => u.id === id)?.need, records);
@@ -208,17 +211,18 @@ const setScreen = (s: Screen): void => {
 };
 /** Fly a contract: the fitted grafts and nothing else; what you find goes in the hold. */
 const startMission = (): void => {
-  const m = C.MISSIONS[ui.sel];
+  const m = C.missionAt(camp, ui.sel);
   lab.running = false;
   mode = 'campaign';
   sim = C.launch(m, camp, newSeed());
-  if (m.kind === 'boss') for (let k = 0; k < 4000 && !(sim.boss && sim.boss.bottomRow >= TOP + 8); k++) sim.step(NO_INPUT);
+  stageWas = 0;
+  prey = undefined;
   flight = new C.Flight(m, sim, C.hullOf(camp));
   ending = null;
   ui.cleared = portalHold = false;
   setScreen('');
   begin();
-  fx.banner = { text: m.name, sub: C.CHAPTERS[m.chapter] + ' - CONTRACT ' + (ui.sel + 1), life: 150 };
+  fx.banner = { text: m.name, sub: C.CHAPTERS[m.chapter] + (m.open ? ' - OPEN CONTRACT' : ' - CONTRACT ' + (ui.sel + 1)), life: 150 };
 };
 /** Bank the haul, draw up the statement, and show it. */
 const endMission = (won: boolean, why: string): void => {
@@ -245,7 +249,7 @@ const uiTap = (id: string): void => {
     else if (k === 'escape') id = back[sc] ?? '';
     else if (sc === 'title' && k >= '1' && k <= '4') id = ['campaign', 'endless', 'lab', 'how'][Number(k) - 1];
     else if (sc === 'hangar' && k === 'tab') id = 'tab:' + (ui.tab === 'missions' ? 'workshop' : 'missions');
-    else if (sc === 'hangar' && ui.tab === 'missions' && (k === 'arrowdown' || k === 's')) id = 'mis:' + Math.min(C.MISSIONS.length - 1, ui.sel + 1);
+    else if (sc === 'hangar' && ui.tab === 'missions' && (k === 'arrowdown' || k === 's')) id = 'mis:' + Math.min(C.missionCount - 1, ui.sel + 1);
     else if (sc === 'hangar' && ui.tab === 'missions' && (k === 'arrowup' || k === 'w')) id = 'mis:' + Math.max(0, ui.sel - 1);
     else return;
   }
@@ -278,7 +282,7 @@ const uiTap = (id: string): void => {
     else setScreen('hangar');
   } else if (sc === 'debrief') {
     const st = ui.statement;
-    if (st?.won) ui.sel = C.nextMission(camp);
+    if (st?.won && ui.sel < C.MISSIONS.length) ui.sel = C.nextMission(camp);
     ui.tab = st?.promoted ? 'staff' : st && st.grafts.length ? 'workshop' : 'missions';
     pickSlot(ui, camp, ui.slot);
     if (st?.finale) tell(C.EPILOGUE);
@@ -414,6 +418,11 @@ function frame(now: number): void {
       if (input.touchSeen) buzz();
       if (flight) {
         const p = flight.step();
+        prey = p.target;
+        if (p.stage !== stageWas) {
+          stageWas = p.stage;
+          fx.banner = { text: `STAGE ${p.stage + 1} OF ${flight.stages.length}`, sub: C.stageText(flight.stages[p.stage]).slice(0, 64), life: 170 };
+        }
         if (p.state === 'won' && !ui.cleared) {
           ui.cleared = true;
           fx.banner = { text: 'CONTRACT COMPLETE', sub: 'STAY AND WRECK, OR FLY INTO THE EXIT AT THE TOP', life: 200 };
@@ -477,6 +486,15 @@ function frame(now: number): void {
       g.fillRect(Math.round(PORTAL.x + Math.cos(a) * PORTAL.r), Math.round(PORTAL.y + Math.sin(a) * PORTAL.r * 0.8), 1, 1);
     }
     renderer.text('EXIT', PORTAL.x, PORTAL.y + PORTAL.r + 2, (now >> 9) & 1 ? '#ffffff' : '#ffd700', 'center');
+  }
+  if (flight && prey && prey.hp > 0 && !ui.screen) {
+    // The bounty's health, along the bottom edge.
+    const g = renderer.ctx;
+    renderer.text(prey.name, VIEW_W / 2, VIEW_H - 19, '#ff7aa8', 'center');
+    g.fillStyle = '#232a47';
+    g.fillRect(34, VIEW_H - 11, 202, 5);
+    g.fillStyle = prey.hp < prey.max / 2 ? '#ff2e6c' : '#ffd700';
+    g.fillRect(35, VIEW_H - 10, Math.round((200 * prey.hp) / prey.max), 3);
   }
   if (flight && !ui.screen) {
     // The contract, the hull and the hold, under the buttons.

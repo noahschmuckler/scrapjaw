@@ -1,13 +1,13 @@
 import data from '../data/enemies.json';
 import { ARMOR, BAY, BOSSCORE, BULKHEAD, GIRDER, GRAB, HULLBLOCK, MATERIALS, NEST, SHIELDGEN, SHUTTER, TURRET, VENT } from './materials';
-import { dropPickup, hazardHit, nearestGraft, onKill, orbitBlock, rollCache, SLOTS, yankGraft } from './grafts';
+import { dropPickup, hazardHit, nearestGraft, onKill, orbitBlock, rollCache, rollSite, SLOTS, yankGraft } from './grafts';
 import type { Sim } from './sim';
 import { Debris, T } from './sim';
 import { CELL, cellX, colOf, COLS, ROWS, TOP, VIEW_H, VIEW_W } from './world';
 
 export interface EnemyDef {
   id: string;
-  behavior: 'drone' | 'rammer' | 'bomb' | 'claw' | 'mite' | 'sapper' | 'orbiter';
+  behavior: 'drone' | 'rammer' | 'bomb' | 'claw' | 'mite' | 'sapper' | 'orbiter' | 'bounty';
   hp: number;
   radius: number;
   speed: number;
@@ -39,6 +39,8 @@ export interface Enemy {
   warn: boolean;
   /** Tougher, fires a fan, drops a Relic. */
   elite?: boolean;
+  /** Bounty targets: full hit points, for the bar and for getting angry at half. */
+  max?: number;
 }
 
 export function spawnEnemy(sim: Sim, id: string, x: number, y: number, a = 0): Enemy {
@@ -71,6 +73,12 @@ export function damageEnemy(sim: Sim, e: Enemy, dmg: number): void {
   for (let k = 0; k < e.def.scrap; k++) sim.scatter(Debris.Scrap, e.x, e.y, 0, 0, 1);
   if (sim.rng.chance(e.def.cellChance)) sim.scatter(Debris.Cell, e.x, e.y, 0, 0, 4);
   if (e.elite) sim.scatter(Debris.Relic, e.x, e.y, 0, 0, 1);
+  if (e.def.behavior === 'bounty') {
+    // A bounty carries real kit: three grafts and a Relic fall out of the wreck.
+    sim.scatter(Debris.Relic, e.x, e.y, 0, 0, 1);
+    for (let k = -1; k <= 1; k++) dropPickup(sim, Math.max(30, Math.min(VIEW_W - 30, e.x + k * 44)), e.y + 16, rollSite(sim), T.graft.cacheFrames);
+    sim.events.push({ t: 'bountyDie', x: e.x, y: e.y });
+  }
   sim.events.push({ t: 'enemyDie', x: e.x, y: e.y });
 }
 
@@ -96,6 +104,10 @@ export function stepEnemies(sim: Sim): void {
     e.t++;
     e.warn = false;
     const d = e.def;
+    if (d.behavior === 'bounty') {
+      stepBounty(sim, e);
+      continue;
+    }
     switch (d.behavior) {
       case 'drone': {
         e.y += d.speed;
@@ -235,6 +247,46 @@ export function stepEnemies(sim: Sim): void {
     }
   }
   sim.enemies = sim.enemies.filter((e) => e.hp > 0 && e.y < VIEW_H + 20 && e.y > -80 && e.x > -30 && e.x < VIEW_W + 30);
+}
+
+/**
+ * A bounty target does not fly past: it holds the top half of the screen, shadows the ship and
+ * works through three attacks (a wide aimed fan, a ring, a rapid burst). Below half health it moves
+ * and fires faster; a rogue drone calls escorts, a renegade pilot makes low strafing passes.
+ * x0/a0 hold where it is heading, vx counts the shots left in a burst.
+ */
+function stepBounty(sim: Sim, e: Enemy): void {
+  const d = e.def, s = sim.ship;
+  const angry = e.hp < (e.max ?? e.hp) / 2;
+  if (e.t === 1 || e.t % (angry ? 44 : 70) === 0) {
+    const low = angry && d.id === 'renegade' && sim.rng.chance(0.35);
+    e.x0 = Math.max(24, Math.min(VIEW_W - 24, s.x + sim.rng.range(-70, 70)));
+    e.a0 = low ? sim.rng.range(190, 250) : sim.rng.range(62, 150);
+  }
+  const sp = d.speed * (angry ? 1.35 : 1);
+  e.x += Math.max(-sp, Math.min(sp, (e.x0 - e.x) * 0.08));
+  e.y += Math.max(-sp, Math.min(sp, (e.a0 - e.y) * 0.08));
+  const cycle = Math.max(60, Math.round(hasten(sim, d.fireInterval) * (angry ? 0.72 : 1)));
+  const ph = e.t % cycle;
+  e.warn = ph > cycle - 26;
+  if (e.y > 20 && ph === cycle - 1) {
+    const pat = e.state++ % 3;
+    if (pat === 0) fireAimed(sim, e.x, e.y + 6, angry ? 7 : 5);
+    else if (pat === 1) radial(sim, e.x, e.y, angry ? 16 : 12, T.enemy.bulletSpeed);
+    else e.vx = angry ? 6 : 4;
+    if (angry && d.id === 'rogue' && e.state % 2 === 0) for (const k of [-1, 1]) sim.spawn('drone', Math.max(14, Math.min(256, e.x + k * 30)), e.y - 6, k);
+  }
+  if (e.vx > 0 && e.t % 9 === 0) (fireAimed(sim, e.x, e.y + 6, 2), e.vx--);
+  // Flying into it hurts you, not it.
+  hazardHit(sim, e.x, e.y, d.radius);
+}
+
+/** Summon a bounty target above the screen. Its hit points scale with Threat like a boss core's. */
+export function spawnBounty(sim: Sim, id: 'rogue' | 'renegade'): Enemy {
+  const e = spawnEnemy(sim, id, VIEW_W / 2, -24);
+  e.hp = e.max = Math.round(e.def.hp * Math.pow(T.boss.bountyHpPerThreat, sim.threat));
+  e.a0 = 90;
+  return e;
 }
 
 /** Bosses work faster as Threat climbs: every period in their phase table shrinks, down to a floor. */

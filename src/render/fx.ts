@@ -197,6 +197,13 @@ export class Fx {
           this.rings.push({ x: e.x, y: e.y, r: 2, max: 50, color: '#ffffff' });
           this.burst(e.x, e.y, 46, 4.5, 44, ['#ffffff', '#ff7aa8', '#ff2e6c', '#5ef2ff'], 2);
           break;
+        case 'bountyDie':
+          this.addShake(8);
+          this.hitstop = Math.max(this.hitstop, 10);
+          this.rings.push({ x: e.x, y: e.y, r: 4, max: 110, color: '#ffd700' });
+          this.burst(e.x, e.y, 60, 5, 50, ['#ffffff', '#ffd700', '#ff2e6c', '#5ef2ff'], 2);
+          this.banner = { text: 'BOUNTY COLLECTED', sub: 'THEIR KIT IS YOURS', life: 120 };
+          break;
         case 'heat':
           this.banner = { text: 'HEAT ' + e.level, sub: ['', 'A PATROL HAS NOTICED', 'PURSUIT SQUADS INBOUND', 'RAMMERS JOIN THE HUNT', 'AN ELITE LEADS THE HUNT', 'EVERYTHING THEY HAVE'][e.level], life: 80 };
           break;

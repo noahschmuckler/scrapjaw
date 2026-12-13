@@ -279,6 +279,7 @@ export class Sfx {
         case 'door':
           if (this.gate('door', 0.05)) this.tone('square', this.vary(300), 180, 0.04, 0.07);
           break;
+        case 'bountyDie':
         case 'bossDie':
           this.hiss('lowpass', 3000, 60, 1.6, 1);
           this.tone('sine', 110, 24, 1.4, 1);

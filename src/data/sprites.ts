@@ -342,6 +342,21 @@ export const SPRITES: Record<string, string[]> = {
     '..9aa9..',
     '...99...',
   ],
+  // Bounty targets: a rogue hunter-drone, and a pilot who cut themselves loose (the player's own hull, turned around).
+  rogue: [
+    '.33..........33.',
+    '3553........3553',
+    '35653......35653',
+    '3556633333366553',
+    '3556666ii6666553',
+    '.35566iiii66553.',
+    '.3556iittii6553.',
+    '..3556iiii6553..',
+    '...3556666553...',
+    '....35566553....',
+    '.....356653.....',
+    '......3553......',
+  ],
   drone: [
     '..33....33..',
     '.3553..3553.',
@@ -610,3 +625,4 @@ export const FONT: Record<string, string> = {
   '%': '#.#..#.#.#..#.#', '!': '.#..#..#.....#.', '+': '....#.###.#....', x: '...#.#.#.#.#...', ' ': '...............',
   ',': '.............#.#', "'": '.#..#..........', '(': '.#.#..#..#...#.', ')': '.#...#..#..#.#.', '>': '#...#...#.#.#..',
 };
+SPRITES.renegade = SPRITES.core.slice(0, 14).reverse().map((r) => r.replace(/k/g, 'i').replace(/[de]/g, 'r').replace(/f/g, 'i').replace(/7/g, 'j'));

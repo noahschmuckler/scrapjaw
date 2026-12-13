@@ -107,6 +107,7 @@ export type SimEvent =
   | { t: 'warn' }
   | { t: 'siteWave'; stage: number }
   | { t: 'heat'; level: number }
+  | { t: 'bountyDie'; x: number; y: number }
   | { t: 'swapPrompt' }
   | { t: 'enemyHit'; x: number; y: number }
   | { t: 'enemyDie'; x: number; y: number }

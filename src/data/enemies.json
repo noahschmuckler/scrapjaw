@@ -73,5 +73,27 @@
   "scrap": 2,
   "cellChance": 0.3,
   "tonnage": 40
+ },
+ {
+  "id": "rogue",
+  "behavior": "bounty",
+  "hp": 420,
+  "radius": 8,
+  "speed": 1.5,
+  "fireInterval": 150,
+  "scrap": 30,
+  "cellChance": 1,
+  "tonnage": 2500
+ },
+ {
+  "id": "renegade",
+  "behavior": "bounty",
+  "hp": 380,
+  "radius": 8,
+  "speed": 2.1,
+  "fireInterval": 125,
+  "scrap": 30,
+  "cellChance": 1,
+  "tonnage": 2500
  }
 ]
