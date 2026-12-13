@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "sim": "tsx scripts/headless.ts"
+    "sim": "tsx scripts/headless.ts",
+    "pages": "SINGLE=1 vite build && mkdir -p docs && cp dist-single/index.html docs/index.html"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
