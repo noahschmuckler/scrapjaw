@@ -2,10 +2,10 @@ import { Music } from './audio/music';
 import { Sfx } from './audio/sfx';
 import { InputManager } from './input/input';
 import * as C from './game/campaign';
-import { drawUi, forgeTap, newUi, Screen, uiRects } from './render/campaign';
+import { drawUi, forgeTap, newUi, pickSlot, Screen, uiRects } from './render/campaign';
 import { Fx } from './render/fx';
 import { BIOMES } from './sim/gen';
-import { drawHangar, Hangar, hangarRects, unlocked } from './render/hangar';
+import { drawHangar, Hangar, hangarRects, look, unlocked } from './render/hangar';
 import { drawLab, labRects, labTap, newLab } from './render/lab';
 import { DebugInfo, Records, Renderer } from './render/render';
 import { attach, makeGraft } from './sim/grafts';
@@ -279,11 +279,11 @@ const uiTap = (id: string): void => {
     const st = ui.statement;
     if (st?.won) ui.sel = C.nextMission(camp);
     ui.tab = st && st.grafts.length ? 'workshop' : 'missions';
-    ui.item = Math.max(0, camp.inv.length - 1);
+    pickSlot(ui, camp, ui.slot);
     if (st?.finale) tell(C.EPILOGUE);
     else setScreen('hangar');
   } else if (sc === 'hangar') {
-    if (kind === 'tab') ui.tab = what as 'missions' | 'workshop';
+    if (kind === 'tab') ((ui.tab = what as 'missions' | 'workshop'), pickSlot(ui, camp, ui.slot));
     else if (kind === 'title') return setScreen('title');
     else if (kind === 'mis') ui.sel = Number(what);
     else if (kind === 'brief') {
@@ -485,7 +485,7 @@ function frame(now: number): void {
       renderer.text(tips[k], VIEW_W / 2, 300, (now >> 9) & 1 ? '#ffffff' : '#5ef2ff', 'center');
     }
   }
-  if (ui.screen) drawUi(renderer, ui, camp, input.touchSeen, Math.floor(now / 16));
+  if (ui.screen) drawUi(renderer, ui, camp, input.touchSeen, Math.floor(now / 16), look(settings.core, settings.paint)[0]);
   else if (lab.open) drawLab(renderer, lab, input.touchSeen, Math.floor(now / 16));
   else if (hangar.open) drawHangar(renderer, hangar, records, sim.core.id, input.touchSeen, Math.floor(now / 16));
   requestAnimationFrame(frame);

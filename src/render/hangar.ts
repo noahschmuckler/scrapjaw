@@ -45,7 +45,7 @@ function wrap(s: string, n: number): string[] {
 }
 
 const looks = new Map<string, [HTMLCanvasElement, HTMLCanvasElement]>();
-function look(core: string, paint: string): [HTMLCanvasElement, HTMLCanvasElement] {
+export function look(core: string, paint: string): [HTMLCanvasElement, HTMLCanvasElement] {
   const key = core + '/' + paint;
   if (!looks.has(key)) looks.set(key, coreLook(core, PAINTS.find((p) => p.id === paint)?.map ?? {}));
   return looks.get(key)!;

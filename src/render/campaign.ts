@@ -22,10 +22,13 @@ export interface Ui {
   statement: C.Statement | null;
   /** One line of feedback after a forge action. */
   note: string;
+  /** Workshop: the hardpoint being worked on, and the page of its graft list. */
+  slot: number;
+  listPage: number;
   /** The contract's goal is met: leaving now is a win. */
   cleared: boolean;
 }
-export const newUi = (): Ui => ({ screen: 'title', tab: 'missions', sel: 0, item: 0, story: [], page: 0, statement: null, note: '', cleared: false });
+export const newUi = (): Ui => ({ screen: 'title', tab: 'missions', sel: 0, item: 0, story: [], page: 0, statement: null, note: '', slot: 0, listPage: 0, cleared: false });
 
 export const HOW: [string, string][] = [
   ['FLY', 'DRAG WITH YOUR LEFT THUMB (WASD OR ARROWS). THE CORE GUN FIRES BY ITSELF ON TOUCH; J FIRES ON KEYS.'],
@@ -49,7 +52,30 @@ const wrap = (s: string, n: number): string[] => {
   return out;
 };
 
-const GRID = { x: 9, y: 118, w: 36, h: 27, cols: 7 };
+export const SLOT_NAMES = ['NOSE', 'LEFT WING', 'RIGHT WING', 'LEFT FLANK', 'RIGHT FLANK', 'AFT'];
+/** Where each hardpoint sits around the ship in the workshop diagram (box centres). */
+const SHIP = { x: 135, y: 124 };
+const BOX = 34;
+const slotBox = (i: number): Rect => {
+  const sl = SLOTS[i];
+  const cx = SHIP.x + sl.ox * 5.2, cy = sl.kind === 'nose' ? 72 : sl.kind === 'wing' ? 116 : sl.kind === 'flank' ? 160 : 180;
+  return { id: 'slot:' + i, x: Math.round(cx - BOX / 2), y: cy - BOX / 2, w: BOX, h: BOX };
+};
+const LIST = { y: 222, h: 23, n: 7 };
+/** The grafts in the hold that fit a hardpoint: the one fitted there first, then best first. */
+export function fitting(s: C.Save, slot: number): number[] {
+  const kind = SLOTS[slot].kind;
+  return s.inv
+    .map((_, k) => k)
+    .filter((k) => C.defOf(s.inv[k]).slot === kind)
+    .sort((a, b) => Number(s.equip[slot] === b) - Number(s.equip[slot] === a) || s.inv[b].rarity - s.inv[a].rarity || s.inv[b].level - s.inv[a].level || s.inv[a].id.localeCompare(s.inv[b].id) || a - b);
+}
+/** Point the workshop at a hardpoint: select what is fitted there, else the best thing that could be. */
+export function pickSlot(ui: Ui, s: C.Save, slot: number): void {
+  ui.slot = slot;
+  ui.listPage = 0;
+  ui.item = s.equip[slot] >= 0 ? s.equip[slot] : fitting(s, slot)[0] ?? -1;
+}
 const ROW = 17;
 
 export function uiRects(ui: Ui, s: C.Save): Rect[] {
@@ -83,8 +109,10 @@ export function uiRects(ui: Ui, s: C.Save): Rect[] {
         C.MISSIONS.forEach((_, k) => out.push({ id: 'mis:' + k, x: 9, y: 60 + k * ROW, w: 252, h: ROW - 1 }));
         wide('brief', 436, 30);
       } else {
-        SLOTS.forEach((_, i) => out.push({ id: 'slot:' + i, x: 12 + i * 42, y: 68, w: 36, h: 36 }));
-        s.inv.forEach((_, k) => out.push({ id: 'inv:' + k, x: GRID.x + (k % GRID.cols) * GRID.w, y: GRID.y + ((k / GRID.cols) | 0) * GRID.h, w: GRID.w - 2, h: GRID.h - 2 }));
+        SLOTS.forEach((_, i) => out.push(slotBox(i)));
+        const fit = fitting(s, ui.slot);
+        fit.slice(ui.listPage * LIST.n, (ui.listPage + 1) * LIST.n).forEach((k, row) => out.push({ id: 'inv:' + k, x: 9, y: LIST.y + row * LIST.h, w: 252, h: LIST.h - 2 }));
+        if (fit.length > LIST.n) out.push({ id: 'pg:-', x: 205, y: 205, w: 26, h: 14 }, { id: 'pg:+', x: 235, y: 205, w: 26, h: 14 });
         ['fit', 'fuse', 'tune', 'melt'].forEach((id, k) => out.push({ id, x: 9 + k * 64, y: 436, w: 60, h: 34 }));
       }
   }
@@ -95,14 +123,20 @@ export function uiRects(ui: Ui, s: C.Save): Rect[] {
 export function forgeTap(ui: Ui, s: C.Save, id: string): boolean {
   const [kind, what] = id.split(':');
   const it = s.inv[ui.item];
+  const here = !!it && s.equip[ui.slot] === ui.item;
+  const fit = () => {
+    if (here) s.equip[ui.slot] = -1;
+    else (C.unequip(s, ui.item), (s.equip[ui.slot] = ui.item));
+    ui.listPage = 0;
+  };
   ui.note = '';
-  if (kind === 'inv') ui.item = Number(what);
-  else if (kind === 'slot') {
-    const k = Number(what);
-    // With a loose graft of the right kind selected, a hardpoint tap fits it there; otherwise it picks what is fitted.
-    if (it && C.defOf(it).slot === SLOTS[k].kind && s.equip[k] !== ui.item) (C.unequip(s, ui.item), (s.equip[k] = ui.item));
-    else if (s.equip[k] >= 0) ui.item = s.equip[k];
-  } else if (kind === 'fit' && it) C.slotOf(s, ui.item) >= 0 ? C.unequip(s, ui.item) : C.equip(s, ui.item);
+  if (kind === 'slot') pickSlot(ui, s, Number(what));
+  else if (kind === 'pg') ui.listPage = Math.max(0, Math.min(Math.ceil(fitting(s, ui.slot).length / LIST.n) - 1, ui.listPage + (what === '+' ? 1 : -1)));
+  else if (kind === 'inv') {
+    // Tap to look, tap again to fit it here.
+    if (ui.item === Number(what) && !here) fit();
+    else ui.item = Number(what);
+  } else if (kind === 'fit' && it) fit();
   else if (kind === 'fuse' && it) {
     if (C.canFuse(s, ui.item)) (ui.item = C.fuse(s, ui.item)), (ui.note = 'FUSED: ' + C.itemName(s.inv[ui.item]));
     else ui.note = it.rarity >= RARITIES.length - 1 ? 'ALREADY THE BEST THERE IS' : C.fusePartner(s, ui.item) < 0 ? 'NEEDS A SECOND ' + RARITIES[it.rarity].name + ' ' + C.defOf(it).name : 'NOT ENOUGH ' + (s.scrap < C.fuseCost(it).scrap ? 'SCRAP' : 'RELICS');
@@ -111,12 +145,18 @@ export function forgeTap(ui: Ui, s: C.Save, id: string): boolean {
     else ui.note = it.level >= T.campaign.maxLevel ? 'FULLY TUNED' : 'NOT ENOUGH CELLS';
   } else if (kind === 'melt' && it) {
     if (s.inv.length <= 1) ui.note = 'THE TALLY INSISTS YOU KEEP ONE';
-    else (ui.note = 'MELTED FOR ' + C.scrapValue(it) + ' SCRAP'), (ui.item = C.scrapItem(s, ui.item));
+    else {
+      ui.note = 'MELTED FOR ' + C.scrapValue(it) + ' SCRAP';
+      C.scrapItem(s, ui.item);
+      const note = ui.note;
+      pickSlot(ui, s, ui.slot);
+      ui.note = note;
+    }
   } else return false;
   return true;
 }
 
-export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number): void {
+export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number, ship?: HTMLCanvasElement): void {
   const g = r.ctx;
   const mid = VIEW_W / 2;
   g.fillStyle = ui.screen === 'title' || ui.screen === 'pause' || ui.screen === 'leave' ? 'rgba(11,13,26,0.82)' : 'rgba(11,13,26,0.96)';
@@ -269,42 +309,80 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
     btn('brief', C.isOpen(s, ui.sel) ? 'READ THE CONTRACT' : 'LOCKED', C.isOpen(s, ui.sel) ? '#ffb347' : '#343d5c', C.isOpen(s, ui.sel) ? '#ffb347' : '#4b5676', touch ? '' : 'ENTER');
     return;
   }
-  // Workshop.
-  r.text('HARDPOINTS - TAP ONE TO FIT THE SELECTED GRAFT THERE', 12, 59, '#949db5');
+  // Workshop: the ship with its six hardpoints, then only the grafts that fit the one picked.
+  const blink = (t >> 4) & 1;
+  const pips = (it: C.Item, x: number, y: number) => {
+    for (let k = 0; k < RARITIES.length; k++) {
+      g.fillStyle = k <= it.rarity ? pal(RARITIES[it.rarity].color) : '#2a3150';
+      g.fillRect(x + k * 5, y, 4, 4);
+    }
+  };
+  const kind = SLOTS[ui.slot].kind;
+  if (ship) g.drawImage(ship, 0, 0, 16, 16, SHIP.x - 32, SHIP.y - 32, 64, 64);
   SLOTS.forEach((sl, i) => {
-    const b = rects.find((x) => x.id === 'slot:' + i)!;
+    const b = slotBox(i);
     const it = s.inv[s.equip[i]];
-    box(b, it && s.equip[i] === ui.item ? '#ffffff' : it ? pal(RARITIES[it.rarity].color) : '#343d5c');
-    if (it) icon(it, b.x + 6, b.y + 3, 3, sl.ox < 0);
-    r.text(sl.kind.toUpperCase(), b.x + 18, b.y + 29, it ? '#c6cbd9' : '#4b5676', 'center');
+    const sel = ui.slot === i, same = sl.kind === kind;
+    // A strut from the hull to the hardpoint.
+    g.fillStyle = sel ? '#5ef2ff' : '#343d5c';
+    const cx = b.x + BOX / 2, cy = b.y + BOX / 2;
+    for (let k = 3; k < 10; k++) g.fillRect(Math.round(SHIP.x + ((cx - SHIP.x) * k) / 10), Math.round(SHIP.y + ((cy - SHIP.y) * k) / 10), 2, 2);
+    if (sel) (g.fillStyle = blink ? '#ffffff' : '#5ef2ff'), g.fillRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4);
+    box(b, sel ? '#5ef2ff' : it ? pal(RARITIES[it.rarity].color) : same ? '#6b7694' : '#343d5c', sel ? '#232a47' : '#151a30');
+    if (it) {
+      icon(it, b.x + 5, b.y + 2, 3, sl.ox < 0);
+      pips(it, b.x + 5, b.y + 28);
+      if (it.level) r.text('+' + it.level, b.x + b.w - 2, b.y + 2, '#5ef2ff', 'right');
+    } else r.text('EMPTY', cx, cy - 2, same ? '#949db5' : '#4b5676', 'center');
+    const lx = sl.ox < 0 ? b.x - 3 : sl.ox > 0 ? b.x + b.w + 3 : cx;
+    const [w1, w2] = SLOT_NAMES[i].split(' ');
+    if (sl.ox === 0) i ? r.text(SLOT_NAMES[i], lx, b.y + b.h + 3, sel ? '#ffffff' : '#949db5', 'center') : r.text(SLOT_NAMES[i], b.x + b.w + 4, b.y + 13, sel ? '#ffffff' : '#949db5');
+    else (r.text(w1, lx, b.y + 9, sel ? '#ffffff' : '#949db5', sl.ox < 0 ? 'right' : 'left'), r.text(w2, lx, b.y + 17, sel ? '#ffffff' : '#949db5', sl.ox < 0 ? 'right' : 'left'));
   });
-  r.text(`THE HOLD ${s.inv.length}/${C.MAX_ITEMS}`, 12, 109, '#949db5');
-  s.inv.forEach((it, k) => {
-    const b = rects.find((x) => x.id === 'inv:' + k)!;
-    const sel = ui.item === k;
-    box(b, sel ? ((t >> 4) & 1 ? '#ffffff' : '#5ef2ff') : pal(RARITIES[it.rarity].color), sel ? '#232a47' : '#151a30');
-    icon(it, b.x + 3, b.y + 4, 2);
-    if (it.level) r.text('+' + it.level, b.x + b.w - 3, b.y + 3, '#5ef2ff', 'right');
-    if (C.slotOf(s, k) >= 0) r.text('ON', b.x + b.w - 3, b.y + b.h - 8, '#7df29a', 'right');
-    else if (C.fusePartner(s, k) >= 0 && it.rarity < RARITIES.length - 1) r.text('X2', b.x + b.w - 3, b.y + b.h - 8, '#ffb347', 'right');
-  });
+  r.text('TAP A HARDPOINT', 12, 58, '#6b7694');
+  r.text(`HOLD ${s.inv.length}/${C.MAX_ITEMS}`, 258, 58, '#6b7694', 'right');
+  const fit = fitting(s, ui.slot);
+  const pages = Math.max(1, Math.ceil(fit.length / LIST.n));
+  r.text(`${SLOT_NAMES[ui.slot]}: ${fit.length} ${kind.toUpperCase()} GRAFT${fit.length === 1 ? '' : 'S'} FIT${fit.length === 1 ? 'S' : ''} HERE`, 9, 210, '#5ef2ff');
+  if (pages > 1) {
+    btn('pg:-', 'PREV', '#4b5676', '#c6cbd9');
+    btn('pg:+', 'NEXT', '#4b5676', '#c6cbd9');
+    r.text(`${ui.listPage + 1}/${pages}`, 200, 210, '#949db5', 'right');
+  }
+  if (!fit.length) r.text('NOTHING IN THE HOLD FITS THIS HARDPOINT YET.', mid, LIST.y + 20, '#6b7694', 'center');
+  for (const b of rects) {
+    if (!b.id.startsWith('inv:')) continue;
+    const k = Number(b.id.slice(4));
+    const it = s.inv[k];
+    const sel = ui.item === k, col = pal(RARITIES[it.rarity].color);
+    const at = C.slotOf(s, k);
+    box(b, sel ? (blink ? '#ffffff' : '#5ef2ff') : '#343d5c', sel ? '#232a47' : '#151a30');
+    g.fillStyle = col;
+    g.fillRect(b.x + 1, b.y + 1, 3, b.h - 2); // quality stripe
+    icon(it, b.x + 8, b.y + 3, 2);
+    r.text(RARITIES[it.rarity].name + ' ' + C.defOf(it).name, b.x + 30, b.y + 3, col);
+    pips(it, b.x + 30, b.y + 12);
+    r.text(it.level ? 'LEVEL +' + it.level : 'LEVEL 0', b.x + 60, b.y + 12, it.level ? '#5ef2ff' : '#6b7694');
+    if (it.affixes.length) r.text(it.affixes.length + ' AFFIX' + (it.affixes.length > 1 ? 'ES' : ''), b.x + 100, b.y + 12, '#f1e08a');
+    if (at === ui.slot) r.text('FITTED HERE', b.x + b.w - 5, b.y + 3, '#7df29a', 'right');
+    else if (at >= 0) r.text('ON ' + SLOT_NAMES[at], b.x + b.w - 5, b.y + 3, '#ffb347', 'right');
+    else if (sel) r.text('TAP AGAIN TO FIT', b.x + b.w - 5, b.y + 3, '#ffffff', 'right');
+    if (C.fusePartner(s, k) >= 0 && it.rarity < RARITIES.length - 1) r.text('PAIR: CAN FUSE', b.x + b.w - 5, b.y + 12, '#ffb347', 'right');
+  }
   const it = s.inv[ui.item];
-  let y = GRID.y + Math.ceil(C.MAX_ITEMS / GRID.cols) * GRID.h + 6;
+  let y = LIST.y + LIST.n * LIST.h + 3;
   if (it) {
     const gr = C.toGraft(it);
-    r.text(C.itemName(it), 12, y, pal(RARITIES[it.rarity].color));
-    r.text(gr.def.slot.toUpperCase(), 258, y, '#949db5', 'right');
-    for (const l of wrap(gr.def.role.toUpperCase(), 60)) r.text(l, 12, (y += 9), '#c6cbd9');
-    r.text(`DAMAGE X${gr.dmgMul.toFixed(2)}   DURABILITY ${gr.max}`, 12, (y += 9), '#949db5');
-    for (const a of gr.affixes) r.text((a.name + ': ' + a.text).toUpperCase().slice(0, 62), 12, (y += 8), '#f1e08a');
+    for (const l of wrap(gr.def.role.toUpperCase() + `. DAMAGE X${gr.dmgMul.toFixed(2)}, DURABILITY ${gr.max}.`, 62).slice(0, 2)) (r.text(l, 9, y, '#c6cbd9'), (y += 8));
+    for (const a of gr.affixes.slice(0, 2)) (r.text((a.name + ': ' + a.text).toUpperCase().slice(0, 63), 9, y, '#f1e08a'), (y += 8));
   }
-  if (ui.note) r.text(ui.note, mid, 424, '#ffffff', 'center');
+  if (ui.note) r.text(ui.note, mid, 427, '#ffffff', 'center');
   if (it) {
-    const on = C.slotOf(s, ui.item) >= 0;
+    const here = s.equip[ui.slot] === ui.item;
     const fc = C.fuseCost(it);
-    btn('fit', on ? 'UNFIT' : 'FIT', '#5ef2ff', '#5ef2ff');
+    btn('fit', here ? 'REMOVE' : 'FIT HERE', here ? '#ffb347' : '#7df29a', here ? '#ffb347' : '#7df29a', here ? 'LEAVE IT EMPTY' : SLOT_NAMES[ui.slot]);
     const top = it.rarity >= RARITIES.length - 1;
-    btn('fuse', 'FUSE X2', C.canFuse(s, ui.item) ? '#ffb347' : '#343d5c', C.canFuse(s, ui.item) ? '#ffb347' : '#6b7694', top ? 'MAX' : fc.scrap + ' SCRAP' + (fc.relics ? ' 1 REL' : ''));
+    btn('fuse', 'FUSE PAIR', C.canFuse(s, ui.item) ? '#ffb347' : '#343d5c', C.canFuse(s, ui.item) ? '#ffb347' : '#6b7694', top ? 'MAX' : fc.scrap + ' SCRAP' + (fc.relics ? ' 1 REL' : ''));
     btn('tune', 'TUNE +1', C.canTune(s, ui.item) ? '#5ef2ff' : '#343d5c', C.canTune(s, ui.item) ? '#5ef2ff' : '#6b7694', it.level >= T.campaign.maxLevel ? 'MAX' : C.tuneCost(it) + ' CELLS');
     btn('melt', 'MELT', '#4b5676', '#c6cbd9', '+' + C.scrapValue(it) + ' SCRAP');
   }
