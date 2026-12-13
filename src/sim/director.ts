@@ -33,6 +33,9 @@ export class Director {
   legType: LegType = 'flow';
   legFrames = 0;
   private waveT = T.run.firstWaveFrames;
+  /** Heat: the star level last announced, and frames until the next pursuit squad. */
+  private heatWas = 0;
+  private heatT = 0;
   private waves = 0;
   private structures = 0;
   private cacheDue = true;
@@ -301,6 +304,32 @@ export class Director {
       sim.events.push({ t: 'site', won: false });
       sim.events.push({ t: 'banner', text: 'OUT OF TIME', sub: 'NO SALVAGE FROM THIS SITE' });
     }
+  }
+
+  /**
+   * Heat: Havoc draws a response. Each star brings pursuit squads sooner and bigger; from three stars
+   * they bring rammers, from four an Elite leads, at five everything in the squad is Elite.
+   */
+  stepHeat(sim: Sim): void {
+    // Bosses and locked Sites bring their own trouble.
+    const heat = this.calm || (sim.boss?.locked && !sim.boss.done) || (sim.site?.locked && !sim.site.done) ? 0 : sim.heat;
+    if (heat !== this.heatWas) {
+      if (heat > this.heatWas) {
+        sim.events.push({ t: 'heat', level: heat });
+        this.heatT = Math.min(this.heatT || T.havoc.heatFirst, T.havoc.heatFirst);
+      }
+      this.heatWas = heat;
+    }
+    if (heat === 0) return void (this.heatT = 0);
+    if (--this.heatT > 0) return;
+    this.heatT = Math.round(T.havoc.heatPeriod / (1 + T.havoc.heatQuicken * (heat - 1)));
+    const x0 = sim.rng.range(40, 230);
+    for (let k = 0; k <= heat; k++) {
+      const side = k & 1 ? 1 : -1;
+      const e = sim.spawn('drone', Math.max(14, Math.min(256, x0 + side * ((k + 1) >> 1) * 16)), -12 - k * 9, k * 0.3);
+      if (heat >= 5 || (heat >= 4 && k === 0)) makeElite(e);
+    }
+    for (let k = 0; k < heat - 2; k++) sim.spawn('rammer', sim.rng.range(30, 240), -16 - k * 22, k);
   }
 
   private wave(sim: Sim, slow: number, extra = 0): void {

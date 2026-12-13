@@ -4,14 +4,15 @@ import { BOSSES } from '../sim/gen';
 import { RARITIES, SLOTS } from '../sim/grafts';
 import { T } from '../sim/sim';
 import { VIEW_H, VIEW_W } from '../sim/world';
-import type { Rect } from './hangar';
+import { look, type Rect } from './hangar';
+import { CORES } from '../sim/sim';
 import type { Renderer } from './render';
 
 /** Every screen outside the flying: title, how to play, story cards, the campaign hangar, briefing, statement, pause. */
 export type Screen = '' | 'title' | 'how' | 'story' | 'hangar' | 'brief' | 'debrief' | 'pause' | 'leave';
 export interface Ui {
   screen: Screen;
-  tab: 'missions' | 'workshop';
+  tab: 'missions' | 'workshop' | 'staff';
   /** Selected mission. */
   sel: number;
   /** Selected inventory item. */
@@ -104,8 +105,9 @@ export function uiRects(ui: Ui, s: C.Save): Rect[] {
       wide('next', 440, 28);
       break;
     case 'hangar':
-      out.push({ id: 'tab:missions', x: 9, y: 34, w: 84, h: 18 }, { id: 'tab:workshop', x: 96, y: 34, w: 84, h: 18 }, { id: 'title', x: 183, y: 34, w: 78, h: 18 });
-      if (ui.tab === 'missions') {
+      ['tab:missions', 'tab:workshop', 'tab:staff', 'title'].forEach((id, k) => out.push({ id, x: 9 + k * 64, y: 34, w: 60, h: 18 }));
+      if (ui.tab === 'staff') C.HULLS.forEach((h, k) => out.push({ id: 'core:' + h.core, x: 12 + k * 84, y: 226, w: 78, h: 60 }));
+      else if (ui.tab === 'missions') {
         C.MISSIONS.forEach((_, k) => out.push({ id: 'mis:' + k, x: 9, y: 60 + k * ROW, w: 252, h: ROW - 1 }));
         wide('brief', 436, 30);
       } else {
@@ -156,7 +158,8 @@ export function forgeTap(ui: Ui, s: C.Save, id: string): boolean {
   return true;
 }
 
-export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number, ship?: HTMLCanvasElement): void {
+export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number, paint = 'stock'): void {
+  const ship = look(C.hullOpen(s, s.core) ? s.core : 'maw', paint)[0];
   const g = r.ctx;
   const mid = VIEW_W / 2;
   g.fillStyle = ui.screen === 'title' || ui.screen === 'pause' || ui.screen === 'leave' ? 'rgba(11,13,26,0.82)' : 'rgba(11,13,26,0.96)';
@@ -237,12 +240,12 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
   }
   if (ui.screen === 'brief') {
     const m = C.MISSIONS[ui.sel];
-    r.text(`CONTRACT ${ui.sel + 1} OF ${C.MISSIONS.length} - ${C.CHAPTERS[m.chapter]}`, mid, 20, '#949db5', 'center');
+    r.text((m.grade ? 'SPECIAL CONTRACT' : `CONTRACT ${ui.sel + 1} OF ${C.STORY.length}`) + ` - ${C.CHAPTERS[m.chapter]}`, mid, 20, '#949db5', 'center');
     r.text(m.name, mid, 34, m.kind === 'boss' ? '#ff7aa8' : '#ffffff', 'center', 2);
     r.text('FROM: THE TALLY', 18, 66, '#ffd700');
     let y = para(m.brief, 80);
     r.text('TERMS', 18, (y += 6), '#ffd700');
-    y = para([goalText(m), `THREE RATTLES AND YOU ARE TOWED HOME WITH HALF YOUR HAUL. THREAT ${m.threat}.`, s.done.includes(m.id) ? 'REPEAT CONTRACT: HALF FEE.' : `FEE ${m.bonus} SCRAP${m.reward ? ' AND ONE ' + C.defOf({ id: m.reward } as C.Item).name : ''}.`], y + 12, '#f1e08a');
+    y = para([goalText(m), `${C.hullOf(s) > 3 ? 'FOUR' : 'THREE'} RATTLES AND YOU ARE TOWED HOME WITH HALF YOUR HAUL. THREAT ${m.threat}.`, s.done.includes(m.id) ? 'REPEAT CONTRACT: HALF FEE.' : `FEE ${m.bonus} SCRAP${m.reward ? ' AND ONE ' + C.defOf({ id: m.reward } as C.Item).name : ''}.`], y + 12, '#f1e08a');
     r.text('FLYING WITH', 18, (y += 6), '#ffd700');
     SLOTS.forEach((sl, i) => {
       const b = { id: '', x: 18 + i * 40, y: y + 12, w: 34, h: 34 };
@@ -288,7 +291,53 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
   r.text('HANGAR', 9, 8, '#ffffff', 'left', 2);
   r.text(`SCRAP ${s.scrap}  CELLS ${s.cells}  RELICS ${s.relics}`, 261, 8, '#f1e08a', 'right');
   r.text((s.debt > 0 ? 'OWED ' : 'BALANCE ') + s.debt, 261, 17, s.debt > 0 ? '#ff7aa8' : '#7df29a', 'right');
-  for (const id of ['missions', 'workshop'] as const) btn('tab:' + id, id.toUpperCase(), ui.tab === id ? '#5ef2ff' : '#343d5c', ui.tab === id ? '#ffffff' : '#949db5');
+  r.text(C.GRADES[C.gradeOf(s)].title, 9, 22, '#ffd700');
+  for (const [id, label] of [['missions', 'CONTRACTS'], ['workshop', 'WORKSHOP'], ['staff', 'STAFF']] as const) btn('tab:' + id, label, ui.tab === id ? '#5ef2ff' : '#343d5c', ui.tab === id ? '#ffffff' : '#949db5');
+  if (ui.tab === 'staff') {
+    const gr = C.gradeOf(s), next = C.GRADES[gr + 1];
+    r.text('COMPANY GRADE ' + gr + ' OF ' + (C.GRADES.length - 1), 12, 58, '#949db5');
+    r.text(C.GRADES[gr].title, 12, 68, '#ffd700', 'left', 2);
+    r.text(`YOU OWE ${s.debt}`, 12, 86, '#ff7aa8');
+    r.text(`LIFETIME DEBT ${s.peak}`, 258, 86, '#c6cbd9', 'right');
+    if (next) {
+      const base = C.GRADES[gr].at || T.campaign.debt;
+      r.text(`NEXT GRADE AT ${next.at}: OWE ${next.at - s.peak} MORE`, 12, 97, '#f1e08a');
+      g.fillStyle = '#2a3150';
+      g.fillRect(12, 106, 246, 4);
+      g.fillStyle = '#ffd700';
+      g.fillRect(12, 106, Math.round(246 * Math.max(0, Math.min(1, (s.peak - base) / (next.at - base)))), 4);
+    } else r.text('NOBODY HAS EVER OWED MORE. THE TALLY IS VERY PROUD.', 12, 97, '#f1e08a');
+    r.text('THE MORE YOU OWE, THE MORE YOU ARE WORTH', 12, 118, '#949db5');
+    C.GRADES.slice(1).forEach((x, k) => {
+      const have = gr > k;
+      r.text(`${x.at}  ${x.title}`, 12, 129 + k * 17, have ? '#7df29a' : k === gr ? '#ffffff' : '#6b7694');
+      r.text((have ? 'EARNED: ' : '') + x.perk, 24, 137 + k * 17, have ? '#c6cbd9' : '#4b5676');
+    });
+    r.text('HULL', 12, 217, '#949db5');
+    for (const h of C.HULLS) {
+      const b = rects.find((x) => x.id === 'core:' + h.core)!;
+      const c = CORES.find((x) => x.id === h.core)!;
+      const open = C.hullOpen(s, h.core), sel = s.core === h.core;
+      box(b, sel ? (blinkOn(t) ? '#ffffff' : '#5ef2ff') : open ? '#4b5676' : '#232a47');
+      g.globalAlpha = open ? 1 : 0.25;
+      g.drawImage(look(h.core, paint)[open ? 0 : 1], 0, 0, 16, 16, b.x + 23, b.y + 4, 32, 32);
+      g.globalAlpha = 1;
+      r.text(c.name, b.x + 39, b.y + 40, open ? '#ffffff' : '#6b7694', 'center');
+      r.text(open ? (sel ? 'FLYING' : 'TAP TO FLY') : 'GRADE ' + h.grade, b.x + 39, b.y + 49, open ? (sel ? '#7df29a' : '#949db5') : '#ffb347', 'center');
+    }
+    r.text('STAFF DEBT BOARD', 12, 298, '#949db5');
+    const board = [...C.STAFF.map(([n, d]) => ({ n, d, me: false })), { n: 'YOU', d: s.peak, me: true }].sort((a, b) => b.d - a.d);
+    board.forEach((e, k) => {
+      const col = e.me ? '#5ef2ff' : k === 0 ? '#ffd700' : '#c6cbd9';
+      r.text(`${k + 1}  ${e.n}`, 12, 310 + k * 10, col);
+      r.text(String(e.d), 258, 310 + k * 10, col, 'right');
+    });
+    r.text('EMPLOYEE OF THE MONTH: ' + board[0].n, mid, 378, '#ffd700', 'center');
+    r.text('AWARDED TO WHOEVER OWES THE MOST. THERE IS NO PRIZE.', mid, 388, '#6b7694', 'center');
+    r.text('THE DEBT CANNOT BE PAID DOWN. THE TALLY CHECKED.', mid, 404, '#6b7694', 'center');
+    btn('title', 'TITLE', '#343d5c', '#949db5');
+    return;
+  }
   btn('title', 'TITLE', '#343d5c', '#949db5');
   if (ui.tab === 'missions') {
     C.MISSIONS.forEach((m, k) => {
@@ -296,8 +345,8 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
       const open = C.isOpen(s, k), done = s.done.includes(m.id), sel = ui.sel === k;
       box(b, sel ? ((t >> 4) & 1 ? '#ffffff' : '#5ef2ff') : open ? '#343d5c' : '#1c2238');
       const col = !open ? '#4b5676' : m.kind === 'boss' ? '#ff7aa8' : '#ffffff';
-      r.text(String(k + 1).padStart(2, '0'), b.x + 5, b.y + 5, open ? '#949db5' : '#4b5676');
-      r.text(open ? m.name : 'LOCKED', b.x + 18, b.y + 5, col);
+      r.text(m.grade ? 'SP' : String(k + 1).padStart(2, '0'), b.x + 5, b.y + 5, open ? '#949db5' : '#4b5676');
+      r.text(open ? m.name : m.grade ? 'SPECIAL - NEEDS GRADE: ' + C.GRADES[m.grade].title : 'LOCKED', b.x + 18, b.y + 5, col);
       r.text(open ? KIND[m.kind] : '', b.x + 150, b.y + 5, '#6b7694');
       r.text(done ? 'DONE' : open ? 'OPEN' : '', b.x + b.w - 5, b.y + 5, done ? '#7df29a' : '#ffb347', 'right');
     });
@@ -388,7 +437,8 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
   }
 }
 
-const KIND: Record<C.MissionKind, string> = { tutorial: 'TRAINING', demolition: 'DEMOLITION', boss: 'BOSS', havoc: 'HAVOC', rampage: 'RAMPAGE', tonnage: 'TONNAGE' };
+const blinkOn = (t: number): boolean => !!((t >> 4) & 1);
+const KIND: Record<C.MissionKind, string> = { tutorial: 'TRAINING', demolition: 'DEMOLITION', boss: 'BOSS', wanted: 'HEAT', havoc: 'HAVOC', rampage: 'RAMPAGE', tonnage: 'TONNAGE' };
 export function goalText(m: C.Mission): string {
   switch (m.kind) {
     case 'tutorial': return `GOAL: WRECK ${m.target} TONS. NO PATROLS, NO CLOCK.`;
@@ -396,6 +446,7 @@ export function goalText(m: C.Mission): string {
     case 'havoc': return `GOAL: REACH HAVOC X${m.target} IN ${m.seconds} SECONDS.`;
     case 'rampage': return `GOAL: TRIGGER RAMPAGE ${m.target} TIMES IN ${m.seconds} SECONDS.`;
     case 'demolition': return 'GOAL: WRECK THE SITE TO THE LINE BEFORE ITS CLOCK RUNS OUT. FIGHTER WAVES GROW THE LONGER IT STANDS.';
-    case 'boss': return `GOAL: WRECK ${BOSSES[m.boss!].name}.`;
+    case 'boss': return `GOAL: WRECK ${BOSSES[m.boss!]?.name ?? 'THE TITAN'}.`;
+    case 'wanted': return `GOAL: HOLD THREE STARS OF HEAT FOR ${m.target} SECONDS IN ALL. HAVOC X6 IS THREE STARS.`;
   }
 }

@@ -645,6 +645,13 @@ export class Renderer {
     if (hv > 1) {
       const hot = hv >= 6 ? '#ff7aa8' : hv >= 3 ? '#ffb347' : '#f1e08a';
       this.text('HAVOC x' + hv, VIEW_W / 2, 3, hot, 'center');
+      // Heat: one star per level of attention the chain is drawing.
+      const heat = sim.heat;
+      for (let k = 0; k < 5; k++) {
+        g.fillStyle = k < heat ? ((t >> 3) & 1 && k === heat - 1 ? '#ffffff' : '#ff2e6c') : '#2a3150';
+        const sx = VIEW_W / 2 - 14 + k * 6;
+        g.fillRect(sx + 1, 14, 3, 5), g.fillRect(sx, 15, 5, 3);
+      }
       g.fillStyle = hot;
       g.fillRect(VIEW_W / 2 - 16, 11, Math.round((32 * sim.havocTimer) / T.havoc.decayFrames), 2);
     }

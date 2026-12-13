@@ -5,7 +5,7 @@ import * as C from './game/campaign';
 import { drawUi, forgeTap, newUi, pickSlot, Screen, uiRects } from './render/campaign';
 import { Fx } from './render/fx';
 import { BIOMES } from './sim/gen';
-import { drawHangar, Hangar, hangarRects, look, unlocked } from './render/hangar';
+import { drawHangar, Hangar, hangarRects, unlocked } from './render/hangar';
 import { drawLab, labRects, labTap, newLab } from './render/lab';
 import { DebugInfo, Records, Renderer } from './render/render';
 import { attach, makeGraft } from './sim/grafts';
@@ -44,6 +44,7 @@ const CAMP_KEY = 'scrapjaw.campaign.v1';
 const camp: C.Save = C.newSave();
 try {
   Object.assign(camp, JSON.parse(localStorage.getItem(CAMP_KEY) ?? '{}'));
+  camp.peak = Math.max(camp.peak, camp.debt); // saves from before grades existed
 } catch {
   // no storage: the campaign lasts as long as the page does
 }
@@ -210,9 +211,9 @@ const startMission = (): void => {
   const m = C.MISSIONS[ui.sel];
   lab.running = false;
   mode = 'campaign';
-  sim = C.launch(m, camp, newSeed(), settings.core);
+  sim = C.launch(m, camp, newSeed());
   if (m.kind === 'boss') for (let k = 0; k < 4000 && !(sim.boss && sim.boss.bottomRow >= TOP + 8); k++) sim.step(NO_INPUT);
-  flight = new C.Flight(m, sim);
+  flight = new C.Flight(m, sim, C.hullOf(camp));
   ending = null;
   ui.cleared = portalHold = false;
   setScreen('');
@@ -278,12 +279,15 @@ const uiTap = (id: string): void => {
   } else if (sc === 'debrief') {
     const st = ui.statement;
     if (st?.won) ui.sel = C.nextMission(camp);
-    ui.tab = st && st.grafts.length ? 'workshop' : 'missions';
+    ui.tab = st?.promoted ? 'staff' : st && st.grafts.length ? 'workshop' : 'missions';
     pickSlot(ui, camp, ui.slot);
     if (st?.finale) tell(C.EPILOGUE);
     else setScreen('hangar');
   } else if (sc === 'hangar') {
-    if (kind === 'tab') ((ui.tab = what as 'missions' | 'workshop'), pickSlot(ui, camp, ui.slot));
+    if (kind === 'tab') ((ui.tab = what as 'missions' | 'workshop' | 'staff'), pickSlot(ui, camp, ui.slot));
+    else if (kind === 'core' && ui.tab === 'staff') {
+      if (C.hullOpen(camp, what)) ((camp.core = what), saveCamp());
+    }
     else if (kind === 'title') return setScreen('title');
     else if (kind === 'mis') ui.sel = Number(what);
     else if (kind === 'brief') {
@@ -477,7 +481,7 @@ function frame(now: number): void {
   if (flight && !ui.screen) {
     // The contract, the hull and the hold, under the buttons.
     renderer.text(goal, 4, 44, '#ffd700');
-    renderer.text('HULL ' + 'I'.repeat(flight.hull) + '.'.repeat(Math.max(0, 3 - flight.hull)) + '   STOWED ' + sim.stowed.length, 4, 52, flight.hull <= 1 ? '#ff7aa8' : '#c6cbd9');
+    renderer.text('HULL ' + 'I'.repeat(flight.hull) + '.'.repeat(Math.max(0, flight.rattlesAllowed - flight.hull)) + '   STOWED ' + sim.stowed.length, 4, 52, flight.hull <= 1 ? '#ff7aa8' : '#c6cbd9');
     if (flight.m.kind === 'tutorial' && !ending) {
       const k = sim.tonnage < 300 ? 0 : sim.tonnage < 900 ? 1 : sim.tonnage < 1500 ? 2 : sim.tonnage < 2000 ? 3 : 4;
       const tips = input.touchSeen
@@ -486,7 +490,7 @@ function frame(now: number): void {
       renderer.text(tips[k], VIEW_W / 2, 300, (now >> 9) & 1 ? '#ffffff' : '#5ef2ff', 'center');
     }
   }
-  if (ui.screen) drawUi(renderer, ui, camp, input.touchSeen, Math.floor(now / 16), look(settings.core, settings.paint)[0]);
+  if (ui.screen) drawUi(renderer, ui, camp, input.touchSeen, Math.floor(now / 16), settings.paint);
   else if (lab.open) drawLab(renderer, lab, input.touchSeen, Math.floor(now / 16));
   else if (hangar.open) drawHangar(renderer, hangar, records, sim.core.id, input.touchSeen, Math.floor(now / 16));
   requestAnimationFrame(frame);

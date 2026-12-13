@@ -197,6 +197,9 @@ export class Fx {
           this.rings.push({ x: e.x, y: e.y, r: 2, max: 50, color: '#ffffff' });
           this.burst(e.x, e.y, 46, 4.5, 44, ['#ffffff', '#ff7aa8', '#ff2e6c', '#5ef2ff'], 2);
           break;
+        case 'heat':
+          this.banner = { text: 'HEAT ' + e.level, sub: ['', 'A PATROL HAS NOTICED', 'PURSUIT SQUADS INBOUND', 'RAMMERS JOIN THE HUNT', 'AN ELITE LEADS THE HUNT', 'EVERYTHING THEY HAVE'][e.level], life: 80 };
+          break;
         case 'siteWave':
           this.addShake(2);
           this.flash = Math.max(this.flash, 0.15);

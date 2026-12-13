@@ -31,7 +31,7 @@ export function housekeeping(s: C.Save): void {
 export function fly(m: C.Mission, s: C.Save, seed: number): { won: boolean; why: string; secs: number; st: C.Statement } {
   const sim = C.launch(m, s, seed, 'maw');
   if (m.kind === 'boss') for (let k = 0; k < 4000 && !(sim.boss && sim.boss.bottomRow >= TOP + 8); k++) sim.step(NO_INPUT);
-  const flight = new C.Flight(m, sim);
+  const flight = new C.Flight(m, sim, C.hullOf(s));
   let p = flight.step();
   let f = 0;
   for (; f < 60 * 60 * 12 && p.state === 'flying'; f++) {
@@ -47,7 +47,7 @@ if (isMain) {
   let seed = Number(process.argv[2] ?? 1) >>> 0;
   const tries = Number(process.argv[3] ?? 6);
   const s = C.newSave();
-  for (const m of C.MISSIONS) {
+  for (const m of C.STORY) {
     let n = 0, res;
     do {
       housekeeping(s);

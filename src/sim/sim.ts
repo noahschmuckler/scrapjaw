@@ -106,6 +106,7 @@ export type SimEvent =
   | { t: 'huskScrap'; x: number; y: number }
   | { t: 'warn' }
   | { t: 'siteWave'; stage: number }
+  | { t: 'heat'; level: number }
   | { t: 'swapPrompt' }
   | { t: 'enemyHit'; x: number; y: number }
   | { t: 'enemyDie'; x: number; y: number }
@@ -357,6 +358,14 @@ export class Sim {
     return this.mutators.includes(mutator);
   }
 
+  /** Heat, 0-5 stars: how much attention the Havoc chain is drawing. Pursuit squads scale with it. */
+  get heat(): number {
+    const hv = this.havoc;
+    let n = 0;
+    for (const at of T.havoc.heatAt) if (hv >= at) n++;
+    return n;
+  }
+
   get havoc(): number {
     return 1 + Math.min(T.havoc.maxMult - 1, Math.floor(this.havocChain / T.havoc.breaksPerStep));
   }
@@ -395,6 +404,7 @@ export class Sim {
     }
 
     const dy = this.director.step(this);
+    this.director.stepHeat(this);
     this.scrollBy(dy);
     this.stepShip(input);
     stepGrafts(this, input.fire);

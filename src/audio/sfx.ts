@@ -260,6 +260,7 @@ export class Sfx {
           this.tone('sawtooth', 900 + e.stage * 150, 70, 0.7, 0.3);
           this.tone('sine', 140, 36, 0.6, 0.8);
           break;
+        case 'heat':
         case 'siteWave':
           [0, 0.15].forEach((d) => this.tone('sawtooth', 520, 390, 0.12, 0.12, d));
           break;

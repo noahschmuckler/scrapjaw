@@ -24,10 +24,14 @@ export interface Save {
   equip: number[];
   done: string[];
   debt: number;
+  /** Lifetime debt: everything ever charged, which is what the company grades you by. */
+  peak: number;
+  /** The Core hull flown on contracts. */
+  core: string;
   intro: boolean;
 }
 
-export type MissionKind = 'tutorial' | 'demolition' | 'boss' | 'havoc' | 'rampage' | 'tonnage';
+export type MissionKind = 'tutorial' | 'demolition' | 'boss' | 'havoc' | 'rampage' | 'tonnage' | 'wanted';
 export interface Mission {
   id: string;
   chapter: number;
@@ -38,6 +42,8 @@ export interface Mission {
   boss?: number;
   target?: number;
   seconds?: number;
+  /** A special contract: not part of the story, opened by reaching this company grade. */
+  grade?: number;
   /** Scrap paid on completion (half on a repeat). */
   bonus: number;
   /** A graft issued the first time the mission is completed. */
@@ -134,11 +140,50 @@ export const MISSIONS: Mission[] = [
     brief: ['THE LAST ASSET ON THE BOOKS IS THE ONE THAT KEEPS THEM. THE REACTOR HEART POWERS THE TALLY.', 'HIT THE SHUTTERS WHILE THEY ARE OPEN. THIS OFFICE WILL CLOSE AFTER YOUR VISIT. PLEASE DO NOT WAIT FOR A RECEIPT.'],
     debrief: ['ACCOUNT CLOSED.'],
   },
+  {
+    id: 'wanted', chapter: 1, name: 'MOST WANTED', kind: 'wanted', biome: 1, threat: 2, target: 45, grade: 2, bonus: 90, reward: 'afterburner',
+    brief: ['THE HEAP RATES ITS PESTS WITH STARS. THE TALLY RATES ITS STAFF THE SAME WAY, AND WOULD LIKE THE TWO NUMBERS TO AGREE.', 'HOLD THREE STARS OF HEAT FOR 45 SECONDS IN ALL. EVERYTHING THAT COMES TO STOP YOU IS BILLABLE.'],
+    debrief: ['YOUR NAME IS NOW ON A LIST THE HEAP KEEPS. THE TALLY HAS FRAMED A COPY.'],
+  },
+  {
+    id: 'audit', chapter: 5, name: 'THE AUDIT', kind: 'boss', biome: 5, threat: 6, boss: 6, grade: 4, bonus: 250,
+    brief: ['SOMETHING HAS BOLTED TWO OF THE HEAP\'S MINDS TOGETHER TO CHECK YOUR FIGURES. IT DISPUTES SEVERAL.', 'RESOLVE THE DISPUTE. A TITAN FIGHTS LIKE BOTH OF ITS HALVES.'],
+    debrief: ['THE FIGURES STAND. THE TALLY NOTES THAT NOBODY HAS EVER OWED THIS MUCH AND LIVED, AND THAT YOU HAVE ONLY DONE ONE OF THOSE.'],
+  },
 ];
+/** The story contracts, in order. */
+export const STORY = MISSIONS.filter((m) => !m.grade);
+const LAST = STORY[STORY.length - 1].id;
+
+/**
+ * The debt never goes down: every credit carries a handling fee bigger than itself. What you owe is
+ * what you are worth to the company, and it grades you by the most you have ever owed.
+ */
+export interface Grade {
+  at: number;
+  title: string;
+  perk: string;
+}
+export const GRADES: Grade[] = [
+  { at: 0, title: 'CONTRACTOR (DECEASED)', perk: '' },
+  { at: 1_010_000, title: 'SENIOR DEBTOR', perk: 'HULL ISSUED: RAM CORE' },
+  { at: 1_040_000, title: 'ASSET OF NOTE', perk: 'SPECIAL CONTRACT: MOST WANTED' },
+  { at: 1_100_000, title: 'KEY LIABILITY', perk: 'HULL ISSUED: SPINDLE CORE' },
+  { at: 1_200_000, title: 'PILLAR OF THE LEDGER', perk: 'SPECIAL CONTRACT: THE AUDIT' },
+  { at: 1_400_000, title: 'EMPLOYEE OF THE MONTH', perk: 'REINFORCED HULL: A FOURTH RATTLE BEFORE THE TOW' },
+];
+export const gradeOf = (s: Save): number => GRADES.reduce((g, x, k) => (s.peak >= x.at ? k : g), 0);
+/** Which Core hulls the company has issued, by grade. */
+export const HULLS: { core: string; grade: number }[] = [{ core: 'maw', grade: 0 }, { core: 'ram', grade: 1 }, { core: 'spindle', grade: 3 }];
+export const hullOpen = (s: Save, core: string): boolean => HULLS.some((h) => h.core === core && gradeOf(s) >= h.grade);
+/** Rattles before the tow. */
+export const hullOf = (s: Save): number => C.hull + (gradeOf(s) >= 5 ? 1 : 0);
+/** The rest of the staff. Employee of the Month is whoever owes the most. */
+export const STAFF: [string, number][] = [['THE LATE MR. VOSS', 1_390_000], ['PILOT 0031 (TWICE DECEASED)', 1_260_000], ['DRILL TEAM NINE', 1_130_000], ['A. QUILL, ESTATE OF', 1_060_000], ['THE INTERN', 1_004_000]];
 export const CHAPTERS = ['ORBITAL SLUMS', 'FOUNDRY RING', 'FROZEN HULKS', 'HIVE DERELICT', 'CATHEDRAL STATION', 'REACTOR GRAVEYARD'];
 
 export const newSave = (): Save => ({
-  scrap: 0, cells: 0, relics: 0, inv: [{ id: 'ram', rarity: 0, level: 0, affixes: [], quirk: '' }], equip: [0, -1, -1, -1, -1, -1], done: [], debt: C.debt, intro: false,
+  scrap: 0, cells: 0, relics: 0, inv: [{ id: 'ram', rarity: 0, level: 0, affixes: [], quirk: '' }], equip: [0, -1, -1, -1, -1, -1], done: [], debt: C.debt, peak: C.debt, core: 'maw', intro: false,
 });
 
 export const toGraft = (it: Item): Graft => makeGraft(it.id, it.rarity, it.affixes, it.quirk, it.level);
@@ -147,12 +192,12 @@ export const defOf = (it: Item) => GRAFT_DEFS.find((d) => d.id === it.id)!;
 export const itemName = (it: Item): string => RARITIES[it.rarity].name + ' ' + defOf(it).name + (it.level ? ' +' + it.level : '');
 
 /** A mission is open once the one before it is done. */
-export const isOpen = (s: Save, k: number): boolean => k === 0 || s.done.includes(MISSIONS[k - 1].id);
+export const isOpen = (s: Save, k: number): boolean => (MISSIONS[k].grade ? gradeOf(s) >= MISSIONS[k].grade! : k === 0 || s.done.includes(MISSIONS[k - 1].id));
 export const nextMission = (s: Save): number => {
-  const k = MISSIONS.findIndex((m) => !s.done.includes(m.id));
-  return k < 0 ? MISSIONS.length - 1 : k;
+  const k = STORY.findIndex((m) => !s.done.includes(m.id));
+  return k < 0 ? STORY.length - 1 : k;
 };
-export const finished = (s: Save): boolean => s.done.includes(MISSIONS[MISSIONS.length - 1].id);
+export const finished = (s: Save): boolean => s.done.includes(LAST);
 
 // ---------------------------------------------------------------- loadout
 
@@ -231,11 +276,11 @@ export function scrapItem(s: Save, idx: number): number {
 // ---------------------------------------------------------------- flying a mission
 
 /** Build the Sim for a mission: this loadout, that biome and Threat, and the director pointed at the job. */
-export function launch(m: Mission, s: Save, seed: number, core: string): Sim {
+export function launch(m: Mission, s: Save, seed: number, core: string = hullOpen(s, s.core) ? s.core : 'maw'): Sim {
   const loadout = s.equip.map((e) => (e >= 0 && s.inv[e] ? toGraft(s.inv[e]) : null));
   const sim = new Sim(seed, { core, stow: true, loadout, seen: GRAFT_DEFS.filter((d) => d.signatureOf && s.inv.some((it) => it.id === d.id)).map((d) => d.id) });
   if (m.kind === 'boss') sim.director.bossTest(sim, m.boss!, m.threat);
-  else sim.director.mission(sim, m.kind === 'demolition' ? ['site', 'flow', 'wreck'] : ['flow', 'wreck'], m.biome, m.threat, m.kind === 'tutorial', C.siteTime[Math.min(m.chapter, C.siteTime.length - 1)], C.siteGoal[Math.min(m.chapter, C.siteGoal.length - 1)]);
+  else sim.director.mission(sim, m.kind === 'demolition' ? ['site', 'flow', 'wreck'] : m.kind === 'wanted' ? ['wreck', 'flow'] : ['flow', 'wreck'], m.biome, m.threat, m.kind === 'tutorial', C.siteTime[Math.min(m.chapter, C.siteTime.length - 1)], C.siteGoal[Math.min(m.chapter, C.siteGoal.length - 1)]);
   return sim;
 }
 
@@ -252,10 +297,12 @@ export class Flight {
   private bossDead = 0;
   private result: 'won' | 'lost' | '' = '';
   private why = '';
-  constructor(readonly m: Mission, readonly sim: Sim) {}
+  /** Frames spent at three stars of heat or more. */
+  private hot = 0;
+  constructor(readonly m: Mission, readonly sim: Sim, readonly rattlesAllowed: number = C.hull) {}
 
   get hull(): number {
-    return Math.max(0, C.hull - this.sim.rattles);
+    return Math.max(0, this.rattlesAllowed - this.sim.rattles);
   }
 
   /** Call once per sim step, after it. */
@@ -280,12 +327,17 @@ export class Flight {
         goal = `RAMPAGES ${Math.min(sim.rampages, m.target!)}/${m.target}${clock}`;
         won = sim.rampages >= m.target!;
         break;
+      case 'wanted':
+        if (sim.heat >= 3) this.hot++;
+        goal = `3 STARS OF HEAT: ${Math.floor(this.hot / 60)}/${m.target}S`;
+        won = this.hot >= m.target! * 60;
+        break;
       case 'demolition':
         goal = 'WRECK THE SITE';
         for (const e of sim.events) if (e.t === 'site') (won = e.won), (lost = !e.won), (this.why = 'THE SITE OUTLASTED THE CLOCK');
         break;
       case 'boss':
-        goal = 'WRECK ' + BOSSES[m.boss!].name;
+        goal = 'WRECK ' + (BOSSES[m.boss!]?.name ?? 'THE TITAN');
         if (!this.bossDead && sim.events.some((e) => e.t === 'bossDie')) this.bossDead = this.frames;
         won = this.bossDead > 0;
         break;
@@ -306,6 +358,8 @@ export interface Statement {
   story: string[];
   /** The whole campaign just ended. */
   finale: boolean;
+  /** A new company grade reached with this statement (0 = none). */
+  promoted: number;
 }
 
 /** Bank what came home and draw up the Tally's statement. */
@@ -326,11 +380,17 @@ export function settle(s: Save, m: Mission, sim: Sim, won: boolean, why: string)
   s.cells += cells;
   s.relics += sim.relics;
   if (won && first) s.done.push(m.id);
-  const finale = first && m.id === MISSIONS[MISSIONS.length - 1].id;
-  // The arithmetic never goes your way: everything you broke is charged at replacement cost.
+  const finale = first && m.id === LAST;
+  // The arithmetic never goes your way: everything you broke is charged at replacement cost, and
+  // every credit carries a handling fee a little bigger than the credit. The debt only ever rises.
   const credit = (scrap + bonus) * 10;
+  const fee = Math.ceil(credit * 1.1);
   const damages = Math.round(sim.tonnage * 1.5) + 400 * sim.rattles;
-  s.debt = finale ? 0 : s.debt - credit + damages;
+  const before = gradeOf(s);
+  s.debt = finale ? 0 : s.debt - credit + fee + damages;
+  // The grade follows everything ever charged, so closing the account does not cost you your standing.
+  s.peak += fee + damages - credit;
+  const promoted = gradeOf(s) > before ? gradeOf(s) : 0;
   const lines: [string, string][] = [
     ['SCRAP BROUGHT HOME', '+' + scrap],
     ['CELLS BROUGHT HOME', '+' + cells],
@@ -339,6 +399,7 @@ export function settle(s: Save, m: Mission, sim: Sim, won: boolean, why: string)
   if (bonus) lines.push([first ? 'CONTRACT FEE' : 'CONTRACT FEE (REPEAT)', '+' + bonus]);
   if (melted) lines.push(['HOLD FULL - GRAFTS MELTED', '+' + melted]);
   lines.push(['GRAFTS STOWED', String(grafts.length)]);
-  lines.push(['SALVAGE CREDITED', '-' + credit], ['DAMAGES ASSESSED', '+' + damages], [finale ? 'BALANCE' : 'YOU NOW OWE', String(s.debt)]);
-  return { won, first, lines, grafts, story: won ? (first ? m.debrief : ['REPEAT CONTRACT. HALF FEE. THE TALLY ADMIRES YOUR THOROUGHNESS.']) : [why + '.', 'HALF OF WHAT YOU CARRIED MADE IT HOME. THE TOW IS ON YOUR ACCOUNT.'], finale };
+  lines.push(['SALVAGE CREDITED', '-' + credit], ['CREDIT HANDLING FEE (110%)', '+' + fee], ['DAMAGES ASSESSED', '+' + damages], [finale ? 'BALANCE' : 'YOU NOW OWE', String(s.debt)]);
+  const promo = promoted ? ['PROMOTION: ' + GRADES[promoted].title + '. ' + GRADES[promoted].perk + '. THE MORE YOU OWE, THE MORE YOU ARE WORTH.'] : [];
+  return { won, first, lines, grafts, promoted, story: (won ? (first ? m.debrief : ['REPEAT CONTRACT. HALF FEE. THE TALLY ADMIRES YOUR THOROUGHNESS.']) : [why + '.', 'HALF OF WHAT YOU CARRIED MADE IT HOME. THE TOW IS ON YOUR ACCOUNT.']).concat(promo), finale };
 }

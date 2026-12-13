@@ -47,7 +47,11 @@
  "havoc": {
   "decayFrames": 180,
   "breaksPerStep": 15,
-  "maxMult": 9
+  "maxMult": 9,
+  "heatAt": [2, 4, 6, 8, 9],
+  "heatPeriod": 520,
+  "heatQuicken": 0.3,
+  "heatFirst": 150
  },
  "budgets": {
   "maxDebris": 1500,

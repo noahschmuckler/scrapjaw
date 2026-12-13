@@ -131,8 +131,8 @@ describe('campaign flights', () => {
 
   it('the last contract clears the debt', () => {
     const s = C.newSave();
-    const m = C.MISSIONS[C.MISSIONS.length - 1];
-    s.done = C.MISSIONS.slice(0, -1).map((x) => x.id);
+    const m = C.STORY[C.STORY.length - 1];
+    s.done = C.STORY.slice(0, -1).map((x) => x.id);
     const st = C.settle(s, m, C.launch(m, s, 1, 'maw'), true, '');
     expect(st.finale).toBe(true);
     expect(s.debt).toBe(0);
@@ -175,5 +175,80 @@ describe('steeper bosses and Site waves', () => {
     };
     expect(tough(0)).toBe(1);
     expect(tough(6)).toBeGreaterThan(1.5);
+  });
+
+  it('Havoc draws heat: more stars, bigger pursuit squads', () => {
+    const squad = (havocChain: number): number => {
+      const sim = new Sim(8);
+      let most = 0;
+      for (let k = 0; k < 400; k++) {
+        sim.havocChain = havocChain;
+        sim.havocTimer = 100;
+        const before = sim.enemies.length;
+        sim.step(NO_INPUT);
+        most = Math.max(most, sim.enemies.length - before);
+      }
+      return most;
+    };
+    const per = T.havoc.breaksPerStep;
+    expect(new Sim(1).heat).toBe(0);
+    expect(squad(0)).toBe(0); // nothing before the first ordinary wave
+    expect(squad(per * 1)).toBe(2); // one star: a pair
+    expect(squad(per * 5)).toBeGreaterThan(squad(per * 3));
+    expect(squad(per * 8)).toBeGreaterThanOrEqual(8); // five stars: six drones and three rammers
+  });
+});
+
+describe('the debt and the company', () => {
+  it('the debt only ever rises, whatever comes home', () => {
+    for (const [scrap, tonnage] of [[0, 0], [5000, 0], [10, 90000]]) {
+      const s = C.newSave();
+      const sim = C.launch(C.MISSIONS[0], s, 1);
+      sim.scrapTotal = scrap;
+      sim.tonnage = tonnage;
+      C.settle(s, C.MISSIONS[0], sim, true, '');
+      expect(s.debt).toBeGreaterThan(T.campaign.debt);
+      expect(s.peak).toBe(s.debt);
+    }
+  });
+
+  it('owing more earns grades: hulls, special contracts, a tougher hull', () => {
+    const s = C.newSave();
+    const wanted = C.MISSIONS.findIndex((m) => m.id === 'wanted');
+    expect(C.gradeOf(s)).toBe(0);
+    expect(C.hullOpen(s, 'ram')).toBe(false);
+    expect(C.isOpen(s, wanted)).toBe(false);
+    const sim = C.launch(C.MISSIONS[0], s, 1);
+    sim.tonnage = 40000;
+    const st = C.settle(s, C.MISSIONS[0], sim, true, '');
+    expect(st.promoted).toBe(2);
+    expect(st.story.join(' ')).toContain('PROMOTION');
+    expect(C.hullOpen(s, 'ram')).toBe(true);
+    expect(C.hullOpen(s, 'spindle')).toBe(false);
+    expect(C.isOpen(s, wanted)).toBe(true);
+    s.core = 'ram';
+    expect(C.launch(C.MISSIONS[0], s, 1).core.id).toBe('ram');
+    expect(C.hullOf(s)).toBe(T.campaign.hull);
+    s.peak = 2_000_000;
+    expect(C.hullOf(s)).toBe(T.campaign.hull + 1);
+    expect(C.GRADES[C.gradeOf(s)].title).toBe('EMPLOYEE OF THE MONTH');
+  });
+
+  it('special contracts fly: heat time counts, and the Audit is a Titan', () => {
+    const s = C.newSave();
+    const m = { ...C.MISSIONS.find((x) => x.id === 'wanted')!, target: 1 };
+    const sim = C.launch(m, s, 2);
+    const fl = new C.Flight(m, sim);
+    let p = fl.step();
+    for (let k = 0; k < 70; k++) {
+      sim.havocChain = T.havoc.breaksPerStep * 6;
+      sim.havocTimer = 100;
+      sim.step(NO_INPUT);
+      p = fl.step();
+    }
+    expect(p.state).toBe('won');
+    const audit = C.launch(C.MISSIONS.find((x) => x.id === 'audit')!, s, 2);
+    for (let k = 0; k < 4000 && !audit.boss; k++) audit.step(NO_INPUT);
+    expect(audit.boss!.def.titan).toBeTruthy();
   });
 });
