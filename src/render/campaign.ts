@@ -1,6 +1,6 @@
 import { pal } from '../data/sprites';
 import * as C from '../game/campaign';
-import { RARITIES, SLOTS } from '../sim/grafts';
+import { RARITIES, SLOTS, SYNERGIES, synergyOf } from '../sim/grafts';
 import { T } from '../sim/sim';
 import { VIEW_H, VIEW_W } from '../sim/world';
 import { look, type Rect } from './hangar';
@@ -369,6 +369,10 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
   };
   const kind = SLOTS[ui.slot].kind;
   if (ship) g.drawImage(ship, 0, 0, 16, 16, SHIP.x - 32, SHIP.y - 32, 64, 64);
+  // Set bonuses the fitted loadout has switched on.
+  const sets = synergyOf(s.equip.map((k) => (k >= 0 && s.inv[k] ? s.inv[k].id : ''))).active;
+  r.text(sets.length ? 'SETS ACTIVE' : 'NO SET BONUS', 9, 72, sets.length ? '#7df29a' : '#4b5676');
+  sets.forEach((a, k) => r.text(a.def.name + (a.tier > 1 ? ' II' : ''), 9, 80 + k * 8, a.tier > 1 ? '#ffffff' : '#7df29a'));
   SLOTS.forEach((sl, i) => {
     const b = slotBox(i);
     const it = s.inv[s.equip[i]];
@@ -425,6 +429,13 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
     const gr = C.toGraft(it);
     for (const l of wrap(gr.def.role.toUpperCase() + `. DAMAGE X${gr.dmgMul.toFixed(2)}, DURABILITY ${gr.max}.`, 62).slice(0, 2)) (r.text(l, 9, y, '#c6cbd9'), (y += 8));
     for (const a of gr.affixes.slice(0, 2)) (r.text((a.name + ': ' + a.text).toUpperCase().slice(0, 63), 9, y, '#f1e08a'), (y += 8));
+    // Which sets this graft belongs to, and how far the fitted loadout is toward each.
+    const fitted = s.equip.map((k) => (k >= 0 && s.inv[k] ? s.inv[k].id : ''));
+    for (const sy of SYNERGIES.filter((d) => d.members.includes(it.id)).slice(0, 2)) {
+      const have = new Set(fitted.filter((id) => sy.members.includes(id))).size;
+      r.text(`SET ${sy.name} ${Math.min(have, 3)}/2: ${sy.text}`.slice(0, 63), 9, y, have >= 2 ? '#7df29a' : '#6b7694');
+      y += 8;
+    }
   }
   if (ui.note) r.text(ui.note, mid, 427, '#ffffff', 'center');
   if (it) {

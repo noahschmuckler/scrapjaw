@@ -75,6 +75,65 @@ export interface AffixDef {
 export const GRAFT_DEFS = data.grafts as GraftDef[];
 export const RARITIES = data.rarities as Rarity[];
 export const AFFIXES = data.affixes as AffixDef[];
+/** A set bonus: carry two different grafts from `members` and it switches on; three doubles it. */
+export interface SynergyDef {
+  id: string;
+  name: string;
+  members: string[];
+  text: string;
+  /** Damage and fire-interval bonuses apply to the member grafts; the rest apply to the whole ship. */
+  dmgMul?: number;
+  intervalMul?: number;
+  wearMul?: number;
+  vacMul?: number;
+  smashCdMul?: number;
+}
+export const SYNERGIES = data.synergies as SynergyDef[];
+export interface Synergy {
+  active: { def: SynergyDef; tier: number }[];
+  /** Per slot. */
+  dmg: number[];
+  interval: number[];
+  wear: number;
+  vac: number;
+  smashCd: number;
+  key: string;
+}
+export const NO_SYNERGY: Synergy = { active: [], dmg: [1, 1, 1, 1, 1, 1], interval: [1, 1, 1, 1, 1, 1], wear: 1, vac: 1, smashCd: 1, key: '' };
+
+/** Which set bonuses a loadout has (by graft id per slot, '' for empty). */
+export function synergyOf(ids: string[]): Synergy {
+  const out: Synergy = { active: [], dmg: ids.map(() => 1), interval: ids.map(() => 1), wear: 1, vac: 1, smashCd: 1, key: '' };
+  for (const def of SYNERGIES) {
+    const have = new Set(ids.filter((id) => def.members.includes(id))).size;
+    if (have < 2) continue;
+    const tier = have >= 3 ? 2 : 1;
+    out.active.push({ def, tier });
+    ids.forEach((id, k) => {
+      if (!def.members.includes(id)) return;
+      out.dmg[k] *= Math.pow(def.dmgMul ?? 1, tier);
+      out.interval[k] *= Math.pow(def.intervalMul ?? 1, tier);
+    });
+    out.wear *= Math.pow(def.wearMul ?? 1, tier);
+    out.vac *= Math.pow(def.vacMul ?? 1, tier);
+    out.smashCd *= Math.pow(def.smashCdMul ?? 1, tier);
+  }
+  out.key = out.active.map((a) => a.def.id + a.tier).join();
+  return out;
+}
+
+/** Recompute the ship's set bonuses; a new one announces itself. */
+export function refreshSynergy(sim: Sim): void {
+  const syn = synergyOf(sim.ship.grafts.map((g) => g?.def.id ?? ''));
+  if (syn.key !== sim.syn.key) {
+    for (const a of syn.active) {
+      const was = sim.syn.active.find((o) => o.def === a.def);
+      if (!was || was.tier < a.tier) sim.events.push({ t: 'synergy', name: a.def.name + (a.tier > 1 ? ' II' : ''), text: a.def.text + (a.tier > 1 ? ' - DOUBLED' : '') });
+    }
+  }
+  sim.syn = syn;
+}
+
 export const QUIRKS = data.quirks as { id: string; name: string; text: string; weaponOnly?: boolean }[];
 export const JUNK = 0, STANDARD = 1, TUNED = 2, ABOMINATION = 3, PROTOTYPE = 4;
 
@@ -207,7 +266,7 @@ export function shipMods(sim: Sim) {
   });
   if (sim.rampage > 0) vacRange *= T.rampage.vacuumMul;
   const core = sim.core;
-  return { ramPower: ramPower + ramBonus + core.ramBonus, smashCdMul, vacRange: vacRange * core.vacuumMul, passive, soak, soakSlot, speed: speed * core.speedMul, tractor };
+  return { ramPower: ramPower + ramBonus + core.ramBonus, smashCdMul: smashCdMul * sim.syn.smashCd, vacRange: vacRange * core.vacuumMul * sim.syn.vac, passive, soak, soakSlot, speed: speed * core.speedMul, tractor };
 }
 
 // ------------------------------------------------------------------ attach / break
@@ -230,7 +289,7 @@ export function wear(sim: Sim, slot: number, amount: number): void {
   const g = sim.ship.grafts[slot];
   if (!g || amount <= 0 || sim.rampage > 0) return;
   const before = g.dur / g.max;
-  g.dur -= amount * g.wearMul * sim.core.wearMul;
+  g.dur -= amount * g.wearMul * sim.core.wearMul * sim.syn.wear;
   if (g.dur <= 0 && g.quirk === 'phoenix' && !g.spent) {
     // Prototype quirk: it refuses to die the first time.
     g.spent = true;
@@ -421,10 +480,12 @@ function burn(sim: Sim, slot: number, g: Graft, frames: number): void {
 
 export function stepGrafts(sim: Sim, firing: boolean): void {
   const s = sim.ship;
-  const dmgMul = sim.rampage > 0 ? T.rampage.damageMul : 1;
+  const rage = sim.rampage > 0 ? T.rampage.damageMul : 1;
+  refreshSynergy(sim);
   for (let i = 0; i < SLOTS.length; i++) {
     const g = s.grafts[i];
     if (!g) continue;
+    const dmgMul = rage * sim.syn.dmg[i];
     const w = g.def.wear;
     if (w.model === 'tick' && sim.frame % w.per! === 0) wear(sim, i, 1);
     const gx = s.x + SLOTS[i].ox, gy = s.y + SLOTS[i].oy;
@@ -496,7 +557,7 @@ export function stepGrafts(sim: Sim, firing: boolean): void {
       g.cd = 8;
       continue;
     }
-    g.cd = Math.max(2, Math.round(wp.interval * g.intervalMul * sim.core.fireMul));
+    g.cd = Math.max(2, Math.round(wp.interval * g.intervalMul * sim.core.fireMul * sim.syn.interval[i]));
     g.uses++;
     if (w.model === 'fire' && g.uses % w.per! === 0) wear(sim, i, 1);
     else if (w.model === 'pulse') wear(sim, i, w.amount ?? 1);

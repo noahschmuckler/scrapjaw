@@ -524,5 +524,87 @@
    "name": "PHOENIX",
    "text": "SURVIVES ITS FIRST BREAK"
   }
+ ],
+ "synergies": [
+  {
+   "id": "gunline",
+   "name": "GUNLINE",
+   "members": [
+    "vulcan",
+    "scatter",
+    "spitter",
+    "dronebay"
+   ],
+   "text": "GUNS FIRE 15% FASTER",
+   "intervalMul": 0.85
+  },
+  {
+   "id": "siege",
+   "name": "SIEGE TRAIN",
+   "members": [
+    "mortar",
+    "launcher",
+    "slagcannon"
+   ],
+   "text": "LOBBED SHOTS HIT 25% HARDER",
+   "dmgMul": 1.25
+  },
+  {
+   "id": "brawler",
+   "name": "BRAWLER",
+   "members": [
+    "ram",
+    "saw",
+    "orbitblades",
+    "afterburner"
+   ],
+   "text": "BLADES +50%, SMASH RECHARGES 20% FASTER",
+   "dmgMul": 1.5,
+   "smashCdMul": 0.8
+  },
+  {
+   "id": "ironclad",
+   "name": "IRONCLAD",
+   "members": [
+    "plate",
+    "shroud",
+    "ram",
+    "saw"
+   ],
+   "text": "EVERY GRAFT WEARS 20% SLOWER",
+   "wearMul": 0.8
+  },
+  {
+   "id": "scavenger",
+   "name": "SCAVENGER",
+   "members": [
+    "magnet",
+    "grabarm",
+    "spitter"
+   ],
+   "text": "VACUUM REACHES 50% FURTHER",
+   "vacMul": 1.5
+  },
+  {
+   "id": "hive",
+   "name": "HIVE MIND",
+   "members": [
+    "dronebay",
+    "broodsac"
+   ],
+   "text": "DRONES AND BROOD HIT 50% HARDER",
+   "dmgMul": 1.5
+  },
+  {
+   "id": "overload",
+   "name": "OVERLOAD",
+   "members": [
+    "rail",
+    "arc",
+    "meltdown"
+   ],
+   "text": "ENERGY WEAPONS HIT 30% HARDER",
+   "dmgMul": 1.3
+  }
  ]
 }

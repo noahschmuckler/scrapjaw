@@ -359,6 +359,8 @@ export class Renderer {
     // Relics can be spent: reroll a floating boss cache (1), or fully restore the Mend target (3).
     const cacheUp = !!sim.boss && sim.boss.cacheGroup > 0 && !sim.boss.rerolled && sim.pickups.some((p) => p.group === sim.boss!.cacheGroup);
     this.relicReady = (cacheUp && sim.relics >= T.relic.rerollCost) || (!cacheUp && sim.relics >= T.relic.restoreCost && mendTarget(sim) >= 0);
+    const mt = mendTarget(sim);
+    this.relicUrgent = cacheUp || (mt >= 0 && sim.ship.grafts[mt]!.dur / sim.ship.grafts[mt]!.max < 0.35);
     if (this.relicReady && !sim.swap) {
       const how = input.touchSeen ? '' : ' (E)';
       this.text((cacheUp ? 'RELIC: REROLL THE CACHE' : 'RELICS: FULL REPAIR') + how, VIEW_W / 2, 36, (t >> 3) & 1 ? '#ffd700' : '#f1e08a', 'center');
@@ -653,6 +655,9 @@ export class Renderer {
       this.text('x' + sim.relics, 67, 10, '#ffd700');
     }
 
+    // Set bonuses in force, down the left edge.
+    sim.syn.active.forEach((a, k) => this.text(a.def.name + (a.tier > 1 ? ' II' : ''), 4, 62 + k * 7, a.tier > 1 ? '#ffffff' : '#7df29a'));
+
     const hv = sim.havoc;
     if (hv > 1) {
       const hot = hv >= 6 ? '#ff7aa8' : hv >= 3 ? '#ffb347' : '#f1e08a';
@@ -812,11 +817,63 @@ export class Renderer {
   private relicReady = false;
   private aim: { x: number; y: number; charge: number } | null = null;
 
+  /** Worn graft the Relics would repair is close to breaking: the gold border pulses. */
+  private relicUrgent = false;
+
+  /** A frame around the whole screen: cyan while Rampage is ready, gold (inside it) while Relics can be spent. */
+  private drawReadyBorder(rampage: boolean): void {
+    const g = this.ctx, t = this.tick;
+    const frame = (inset: number, w: number, color: string, alpha: number) => {
+      g.globalAlpha = alpha;
+      g.fillStyle = color;
+      g.fillRect(inset, inset, VIEW_W - inset * 2, w);
+      g.fillRect(inset, VIEW_H - inset - w, VIEW_W - inset * 2, w);
+      g.fillRect(inset, inset, w, VIEW_H - inset * 2);
+      g.fillRect(VIEW_W - inset - w, inset, w, VIEW_H - inset * 2);
+    };
+    if (rampage) {
+      const beat = 0.5 + 0.5 * Math.sin(t * 0.2);
+      frame(0, 2, '#5ef2ff', 0.55 + 0.45 * beat);
+      frame(2, 2, '#5ef2ff', 0.25 * beat);
+      // Marching lights run round the frame toward the button.
+      g.globalAlpha = 1;
+      g.fillStyle = '#ffffff';
+      for (let k = 0; k < 12; k++) {
+        const y = (k * 40 + t * 2) % VIEW_H;
+        g.fillRect(0, y, 2, 6);
+        g.fillRect(VIEW_W - 2, VIEW_H - y - 6, 2, 6);
+      }
+    }
+    if (this.relicReady) {
+      const inset = rampage ? 5 : 0;
+      const beat = this.relicUrgent ? ((t >> 3) & 1 ? 1 : 0.35) : 0.55 + 0.2 * Math.sin(t * 0.1);
+      frame(inset, 1, '#ffd700', beat);
+      // Gold corner brackets.
+      g.globalAlpha = Math.min(1, beat + 0.3);
+      for (const [cx, cy] of [[inset, inset], [VIEW_W - inset, inset], [inset, VIEW_H - inset], [VIEW_W - inset, VIEW_H - inset]]) {
+        const sx = cx < VIEW_W / 2 ? 1 : -1, sy = cy < VIEW_H / 2 ? 1 : -1;
+        g.fillRect(sx > 0 ? cx : cx - 14, sy > 0 ? cy : cy - 3, 14, 3);
+        g.fillRect(sx > 0 ? cx : cx - 3, sy > 0 ? cy : cy - 14, 3, 14);
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
   private drawControls(input: InputManager, muted: boolean, dbgOn: boolean, swapping: boolean): void {
     const g = this.ctx;
+    if (!swapping) this.drawReadyBorder(input.rampageReady);
     for (const b of BUTTONS) {
       if (b.touchOnly && !input.touchSeen) continue;
-      if (b.id === 'relic' && !this.relicReady) continue;
+      if (b.id === 'relic') {
+        // Only while Relics can be spent: a gold, pulsing button.
+        if (!this.relicReady) continue;
+        const beat = (this.tick >> 3) & 1;
+        g.globalAlpha = 0.9;
+        this.circle(b.x, b.y, b.r + (beat ? 1 : 0), beat ? '#ffffff' : '#ffd700');
+        this.circle(b.x, b.y, b.r - 3, '#3a2f0a');
+        this.text('RELIC', b.x, b.y - 2, '#ffd700', 'center');
+        continue;
+      }
       if (b.id === 'rampage') {
         // Only while the meter is full: a bright, pulsing button by the right thumb.
         if (!input.rampageReady) continue;

@@ -9,6 +9,7 @@ import {
   addScrap, burnDef, coreStrike, dropPickup, Graft, graftCount, Husk, makeGraft, nearestGraft, onSmash, Pickup, resolveSwap, rollCrate,
   shipMods, STANDARD, stepGrafts, stepHusks, stepPickups, stress, useRelic,
 } from './grafts';
+import { NO_SYNERGY, Synergy } from './grafts';
 import { BOSSCORE, CACHE, MATERIALS, PLATING, SHUTTER } from './materials';
 import { Rng } from './rng';
 import { liftSlab, Slab, splitSlab } from './slab';
@@ -139,6 +140,7 @@ export type SimEvent =
   | { t: 'shock'; x: number; y: number }
   | { t: 'site'; won: boolean }
   | { t: 'wave' }
+  | { t: 'synergy'; name: string; text: string }
   | { t: 'tactic'; name: string; hint: string }
   | { t: 'breakaway'; x: number; y: number }
   | { t: 'regrow'; x: number; y: number }
@@ -330,6 +332,8 @@ export class Sim {
   /** Frames of Rampage left (0 = not rampaging). */
   rampage = 0;
   relics = 0;
+  /** Set bonuses from the grafts fitted right now. */
+  syn: Synergy = NO_SYNERGY;
   bossesBeaten: string[] = [];
   groupSeq = 0;
 

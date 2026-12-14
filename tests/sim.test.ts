@@ -4,7 +4,7 @@ import { BIOMES, BOSS_TOP, BOSSES, buildTower, Chunk, genBoss, genFlow, genSite,
 import { makeElite, shutterOpen } from '../src/sim/enemies';
 import {
   ABOMINATION, addScrap, AFFIXES, attach, dropPickup, GRAFT_DEFS, graftCount, hazardHit, JUNK, makeGraft, mendTarget, PROTOTYPE, RARITIES,
-  dropPool, orbitBlades, rollCache, rollGraft, shipMods, SLOTS, STANDARD, stress, TUNED, useRelic, wear,
+  dropPool, orbitBlades, rollCache, rollGraft, shipMods, SLOTS, STANDARD, stress, SYNERGIES, synergyOf, TUNED, useRelic, wear,
 } from '../src/sim/grafts';
 import { ARMOR, BOSSCORE, BULKHEAD, CACHE, FLESH, FUEL, GIRDER, GLASS, GRAB, HULLBLOCK, ICE, MIRROR, NEST, PLATING, SHIELDGEN, SHUTTER, TURRET, VENT } from '../src/sim/materials';
 import { Rng } from '../src/sim/rng';
@@ -1720,5 +1720,91 @@ describe('charged, aimed Smash', () => {
       return y0 - sim.ship.y;
     };
     expect(reach(1)).toBeGreaterThan(reach(0) + 15);
+  });
+});
+
+describe('graft synergies', () => {
+  // Slots: 0 nose, 1-2 wings, 3-4 flanks, 5 aft.
+  const fit = (sim: Sim, ids: string[]) => ids.forEach((id, k) => (sim.ship.grafts[k] = id ? makeGraft(id, STANDARD) : null));
+
+  it('every set can actually be assembled on the six hardpoints', () => {
+    for (const sy of SYNERGIES) {
+      const kinds = sy.members.map((id) => GRAFT_DEFS.find((d) => d.id === id)!.slot);
+      const room: Record<string, number> = { nose: 1, wing: 2, flank: 2, aft: 1 };
+      let fits = 0;
+      for (const k of kinds) if (room[k]-- > 0) fits++;
+      expect(fits, sy.id).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('needs two different members: two of the same graft do nothing', () => {
+    expect(synergyOf(['', 'vulcan', 'vulcan', '', '', '']).active.length).toBe(0);
+    const s = synergyOf(['scatter', 'vulcan', '', '', '', '']);
+    expect(s.active.map((a) => a.def.id)).toEqual(['gunline']);
+    expect(s.interval[0]).toBeCloseTo(0.85);
+    expect(s.interval[1]).toBeCloseTo(0.85);
+    expect(s.interval[3]).toBe(1);
+  });
+
+  it('a third member doubles the bonus', () => {
+    const s = synergyOf(['scatter', 'vulcan', '', 'spitter', '', '']);
+    expect(s.active[0].tier).toBe(2);
+    expect(s.interval[0]).toBeCloseTo(0.85 * 0.85);
+  });
+
+  it('one graft can count toward two sets at once', () => {
+    const s = synergyOf(['ram', 'saw', '', '', '', 'plate']);
+    expect(s.active.map((a) => a.def.id).sort()).toEqual(['brawler', 'ironclad']);
+    expect(s.active.find((a) => a.def.id === 'ironclad')!.tier).toBe(2);
+    expect(s.dmg[1]).toBeCloseTo(1.5);
+    expect(s.wear).toBeCloseTo(0.64);
+    expect(s.smashCd).toBeCloseTo(0.8);
+  });
+
+  it('switches on in flight with an announcement, and off again when a member is lost', () => {
+    const sim = blankSim();
+    fit(sim, ['scatter', '', '', '', '', '']);
+    sim.step(NO_INPUT);
+    expect(sim.syn.active.length).toBe(0);
+    sim.ship.grafts[1] = makeGraft('vulcan', STANDARD);
+    sim.step(NO_INPUT);
+    expect(sim.events.some((e) => e.t === 'synergy')).toBe(true);
+    expect(sim.syn.active[0].def.id).toBe('gunline');
+    sim.step(NO_INPUT);
+    expect(sim.events.some((e) => e.t === 'synergy')).toBe(false);
+    sim.ship.grafts[0] = null;
+    sim.step(NO_INPUT);
+    expect(sim.syn.active.length).toBe(0);
+  });
+
+  it('Gunline really makes the guns fire faster', () => {
+    const shots = (ids: string[]) => {
+      const sim = blankSim();
+      fit(sim, ids);
+      let n = 0;
+      for (let f = 0; f < 600; f++) {
+        sim.step({ ...NO_INPUT, fire: true });
+        n += sim.events.filter((e) => e.t === 'shoot').length;
+      }
+      return sim.ship.grafts[1]!.uses;
+    };
+    const alone = shots(['', 'vulcan', '', '', '', '']);
+    const set = shots(['scatter', 'vulcan', '', '', '', '']);
+    expect(set).toBeGreaterThan(alone * 1.1);
+  });
+
+  it('Ironclad slows wear and Scavenger widens the vacuum', () => {
+    const sim = blankSim();
+    fit(sim, ['ram', '', '', 'magnet', 'grabarm', 'plate']);
+    sim.step(NO_INPUT);
+    expect(sim.syn.wear).toBeCloseTo(0.8);
+    const g = sim.ship.grafts[0]!;
+    const before = g.dur;
+    wear(sim, 0, 10);
+    expect(before - g.dur).toBeCloseTo(8);
+    const wide = shipMods(sim).vacRange;
+    expect(sim.syn.vac).toBeCloseTo(1.5);
+    sim.syn = { ...sim.syn, vac: 1 };
+    expect(wide / shipMods(sim).vacRange).toBeCloseTo(1.5);
   });
 });

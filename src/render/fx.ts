@@ -216,6 +216,11 @@ export class Fx {
           this.rings.push({ x: e.x, y: e.y, r: 2, max: 18, color: '#7df29a' });
           this.burst(e.x, e.y, 12, 2.2, 22, ['#7df29a', '#ffffff']);
           break;
+        case 'synergy':
+          this.banner = { text: 'SYNERGY: ' + e.name, sub: e.text, life: 110 };
+          this.flash = Math.max(this.flash, 0.2);
+          this.flashColor = '#7df29a';
+          break;
         case 'tactic':
           this.banner = { text: e.name, sub: e.hint, life: 85 };
           break;
