@@ -216,6 +216,16 @@ export class Fx {
           this.rings.push({ x: e.x, y: e.y, r: 2, max: 18, color: '#7df29a' });
           this.burst(e.x, e.y, 12, 2.2, 22, ['#7df29a', '#ffffff']);
           break;
+        case 'tactic':
+          this.banner = { text: e.name, sub: e.hint, life: 85 };
+          break;
+        case 'breakaway':
+          this.addShake(10);
+          this.hitstop = Math.max(this.hitstop, 8);
+          this.rings.push({ x: e.x, y: e.y, r: 4, max: 120, color: '#ffffff' });
+          this.burst(e.x, e.y, 50, 5, 46, ['#ffffff', '#ff7aa8', '#ff2e6c'], 2);
+          this.banner = { text: 'THE CORE IS LOOSE', sub: 'HUNT IT DOWN', life: 110 };
+          break;
         case 'wing':
           this.addShake(2.5);
           break;

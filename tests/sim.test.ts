@@ -8,6 +8,7 @@ import {
 } from '../src/sim/grafts';
 import { ARMOR, BOSSCORE, BULKHEAD, CACHE, FLESH, FUEL, GIRDER, GLASS, GRAB, HULLBLOCK, ICE, MIRROR, NEST, PLATING, SHIELDGEN, SHUTTER, TURRET, VENT } from '../src/sim/materials';
 import { Rng } from '../src/sim/rng';
+import { TACTICS } from '../src/sim/tactics';
 import { CORES, Debris, Dmg, Input, newBoss, NO_INPUT, Sim, T } from '../src/sim/sim';
 import { COLS, FLAG_ANCHOR, ROWS, TOP, World } from '../src/sim/world';
 
@@ -557,7 +558,7 @@ describe('boss reinforcements', () => {
     for (let r = 0; r < BOSS_TOP; r++) expect(ch.get(COLS >> 1, r)).toBe(ARMOR);
   });
 
-  it('lowers a wing once the core has been open long enough, and the wing re-shields it', () => {
+  it('lowers a wing once the core has been open long enough, and the wing brings no new shield', () => {
     const sim = arena();
     sim.ship.x = 20; sim.ship.y = 440;
     run(sim, 5);
@@ -570,10 +571,12 @@ describe('boss reinforcements', () => {
     expect(sim.boss!.reserve).toBe(T.boss.reserve - 1);
     run(sim, 260);
     expect(wings(sim).length).toBe(0);
-    expect(sim.boss!.gens).toBe(1);
+    // The shield was broken once, and it stays broken.
+    expect(sim.boss!.gens).toBe(0);
+    expect(sim.boss!.open).toBe(true);
+    expect(cellsOf(sim, SHIELDGEN).length).toBe(0);
     // Docked wings hang from their boom: nothing came loose.
     run(sim, 60);
-    expect(sim.boss!.gens).toBe(1);
     expect(sim.world.mat[sim.boss!.side < 0 ? 9 : 23]).toBe(GIRDER);
   });
 
@@ -585,6 +588,8 @@ describe('boss reinforcements', () => {
     const row = b.coreRow + 3;
     expect(sim.world.solidAt(16, row)).toBe(false);
     strip(sim, SHIELDGEN);
+    run(sim, 2);
+    b.wingPlan = ['door'];
     run(sim, T.boss.exposeFrames + 400);
     expect(sim.world.mat[row * COLS + 16]).toBe(BULKHEAD);
     expect(sim.world.mat[row * COLS + 17]).toBe(BULKHEAD);
@@ -642,6 +647,159 @@ describe('boss reinforcements', () => {
     strip(sim, BOSSCORE);
     run(sim, 400);
     for (let r = 0; r < TOP + 20; r++) for (let c = 0; c < COLS; c++) expect(sim.world.solidAt(c, r)).toBe(false);
+  });
+});
+
+describe('boss tactics', () => {
+  const strip = (sim: Sim, m: number) => cellsOf(sim, m).forEach((i) => sim.world.remove(i));
+  const open = (seed = 1, which = 0): Sim => {
+    const sim = arena(which);
+    (sim as unknown as { rng: Rng }).rng = new Rng(seed);
+    sim.ship.x = 20; sim.ship.y = 440;
+    run(sim, 5);
+    strip(sim, SHIELDGEN);
+    run(sim, 2);
+    return sim;
+  };
+
+  it('draws a deck of different attacks for each fight, always with the boss\'s own', () => {
+    const decks = new Set<string>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const b = open(seed).boss!;
+      expect(b.deck.length).toBe(T.boss.deck);
+      expect(new Set(b.deck).size).toBe(T.boss.deck);
+      expect(b.deck).toContain(BOSSES[0].tactic);
+      for (const t of b.deck) expect(TACTICS).toContain(t);
+      decks.add(b.deck.join());
+    }
+    expect(decks.size).toBeGreaterThan(6);
+  });
+
+  it('keeps the shield up until it is broken, then never raises it again', () => {
+    const sim = arena();
+    sim.ship.x = 20; sim.ship.y = 440;
+    run(sim, 300);
+    expect(sim.boss!.open).toBe(false);
+    expect(sim.events.some((e) => e.t === 'tactic')).toBe(false);
+    strip(sim, SHIELDGEN);
+    sim.step(NO_INPUT);
+    sim.step(NO_INPUT);
+    expect(sim.boss!.open).toBe(true);
+    // Even if a generator turned up again, the core would stay open.
+    sim.world.set(1, TOP + 12, SHIELDGEN);
+    run(sim, 3);
+    const i = cellsOf(sim, BOSSCORE)[0];
+    const hp = sim.world.hp[i];
+    (sim as unknown as { hitCell(i: number, d: number, t: Dmg, vx: number, vy: number): number }).hitCell(i, 1, Dmg.Bullet, 0, 0);
+    expect(sim.world.hp[i]).toBeLessThan(hp);
+  });
+
+  it('moves to the next attack when one has run its time, and at every core break', () => {
+    const sim = open();
+    const b = sim.boss!;
+    b.reserve = 0;
+    expect(b.act).toBe(0);
+    run(sim, T.boss.lull + T.boss.hold + 2);
+    expect(b.act).toBe(1);
+    for (const i of cellsOf(sim, BOSSCORE)) sim.world.hp[i] = Math.floor(sim.world.hp[i] * 0.7);
+    sim.step(NO_INPUT);
+    expect(b.act).toBe(2);
+    expect(sim.events.some((e) => e.t === 'tactic')).toBe(true);
+    expect(b.actT).toBeLessThan(0);
+  });
+
+  it('every attack runs without the core, the hull or the ship going wrong', () => {
+    for (const t of TACTICS) {
+      const sim = open(3);
+      const b = sim.boss!;
+      b.reserve = 0;
+      b.deck = [t];
+      sim.ship.iframes = 1e9;
+      let shots = 0;
+      for (let f = 0; f < 700; f++) {
+        sim.step(NO_INPUT);
+        sim.ship.iframes = 1e9;
+        shots = Math.max(shots, sim.enemyBulletCount + sim.enemies.length);
+      }
+      expect(shots, t).toBeGreaterThan(0);
+      expect(Number.isFinite(sim.ship.x) && Number.isFinite(sim.ship.y), t).toBe(true);
+      expect(sim.enemyBulletCount, t).toBeLessThan(160);
+    }
+  });
+
+  it('the gravity well pulls the ship toward the core and lets go again', () => {
+    const sim = open(3);
+    const b = sim.boss!;
+    b.reserve = 0;
+    b.deck = ['tractor'];
+    sim.ship.x = 135; sim.ship.y = 420;
+    sim.ship.iframes = 1e9;
+    run(sim, T.boss.lull + 180);
+    expect(sim.ship.y).toBeLessThan(380);
+    const y = sim.ship.y;
+    b.deck = ['pods'];
+    run(sim, 60);
+    expect(Math.abs(sim.ship.y - y)).toBeLessThan(12);
+  });
+
+  it('a mine sits where it was sent, and bursts into a ring if it is left alone', () => {
+    const sim = blankSim();
+    const m = sim.spawn('mine', 135, 100);
+    m.x0 = 135; m.a0 = 200;
+    sim.ship.x = 20; sim.ship.y = 440;
+    run(sim, T.boss.mineFuse - 5);
+    expect(Math.abs(m.y - 200)).toBeLessThan(2);
+    expect(sim.enemyBulletCount).toBe(0);
+    run(sim, 6);
+    expect(sim.enemyBulletCount).toBe(8);
+    expect(sim.enemies.length).toBe(0);
+  });
+
+  it('the core can tear loose for the last quarter, and killing it ends the fight', () => {
+    const sim = open();
+    const b = sim.boss!;
+    b.finale = true;
+    b.reserve = 0;
+    sim.ship.iframes = 1e9;
+    for (const i of cellsOf(sim, BOSSCORE)) sim.world.hp[i] = Math.max(1, Math.floor(sim.world.hp[i] * 0.2));
+    run(sim, 2);
+    expect(cellsOf(sim, BOSSCORE).length).toBe(0);
+    expect(b.loose).not.toBe(null);
+    expect(b.dying).toBe(0);
+    const x0 = b.cx, y0 = b.cy;
+    for (let f = 0; f < 200; f++) (sim.step(NO_INPUT), (sim.ship.iframes = 1e9));
+    expect(b.dying).toBe(0);
+    expect(Math.hypot(b.cx - x0, b.cy - y0)).toBeGreaterThan(10);
+    expect(b.coreHp).toBeGreaterThan(0);
+    expect(b.coreHp).toBeLessThanOrEqual(b.coreMax / 4);
+    b.loose!.hp = 0;
+    run(sim, 3);
+    expect(b.dying).toBeGreaterThan(0);
+  });
+
+  it('without the finale the core stays in the hull to the end', () => {
+    const sim = open();
+    const b = sim.boss!;
+    b.finale = false;
+    for (const i of cellsOf(sim, BOSSCORE)) sim.world.hp[i] = Math.max(1, Math.floor(sim.world.hp[i] * 0.2));
+    run(sim, 2);
+    expect(b.loose).toBe(null);
+    expect(cellsOf(sim, BOSSCORE).length).toBeGreaterThan(0);
+  });
+
+  it('the Smelter-Eye stops calling slag waves once its shield is down', () => {
+    const sim = arena(1);
+    sim.ship.x = 20; sim.ship.y = 440;
+    sim.ship.iframes = 1e9;
+    let waves = 0;
+    for (let f = 0; f < 600; f++) (sim.step(NO_INPUT), (sim.ship.iframes = 1e9), (waves += sim.events.filter((e) => e.t === 'wave').length));
+    expect(waves).toBeGreaterThan(0);
+    strip(sim, SHIELDGEN);
+    run(sim, 60);
+    waves = 0;
+    for (let f = 0; f < 900; f++) (sim.step(NO_INPUT), (sim.ship.iframes = 1e9), (waves += sim.events.filter((e) => e.t === 'wave').length));
+    expect(waves).toBe(0);
+    expect(sim.boss!.waveT).toBe(0);
   });
 });
 

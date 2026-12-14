@@ -3,6 +3,7 @@ import { BUTTONS, ICON, iconX, InputManager, METER, swapCards } from '../input/i
 import { MUTATOR_NAMES } from '../sim/director';
 import { exposeWindow, grabLeft, shutterOpen, turretLeft, ventLeft, wingInFlight } from '../sim/enemies';
 import { BIOMES } from '../sim/gen';
+import { Tactic, TACTIC_INFO } from '../sim/tactics';
 import { Graft, GRAFT_DEFS, mendTarget, orbitBlades, QUIRKS, RARITIES, shipMods, SLOTS } from '../sim/grafts';
 import { BOSSCORE, CACHE, GRAB, MATERIALS, MIRROR, NEST, REACTOR, SHUTTER, TURRET, VENT } from '../sim/materials';
 import { Debris, PAINTS, Sim, T } from '../sim/sim';
@@ -227,6 +228,17 @@ export class Renderer {
 
     this.drawHusksAndPickups(sim, t);
 
+    if (sim.boss?.pull) {
+      // Gravity well: motes streaming into the core show which way the pull runs.
+      const b = sim.boss;
+      for (let k = 0; k < 18; k++) {
+        const a = k * 0.35 + 0.2, rad = 190 - ((t * 3 + k * 53) % 170);
+        const x = Math.round(b.cx + Math.cos(a) * rad), y = Math.round(b.cy + Math.abs(Math.sin(a)) * rad * 1.6);
+        g.fillStyle = k & 1 ? '#5ef2ff' : '#ffffff';
+        g.fillRect(x, y, 1, 3);
+      }
+      this.circle(Math.round(b.cx), Math.round(b.cy), 10 + ((t >> 1) % 8), '#5ef2ff');
+    }
     // Enemies: winding up an attack makes them flash.
     for (const e of sim.enemies) {
       const spr = e.warn && (t >> 2) & 1 ? this.atlas.flash[e.def.id] : this.atlas.sprites[e.def.id];
@@ -709,8 +721,9 @@ export class Renderer {
       else if (flying) {}
       else if (b.gens > 0) this.text('SHIELDED - ' + b.gens + ' ' + b.def.shieldName + (b.gens > 1 ? 'S' : ''), VIEW_W / 2, y + 14, '#7df29a', 'center');
       else if (b.locked) {
-        this.text('CORE EXPOSED', VIEW_W / 2, y + 14, (t >> 2) & 1 ? '#ffffff' : '#ff2e6c', 'center');
-        if (b.reserve > 0) {
+        const card = b.open && b.actT >= 0 && b.deck.length ? TACTIC_INFO[b.deck[b.act % b.deck.length] as Tactic].name : b.loose ? 'CORE LOOSE' : 'CORE EXPOSED';
+        this.text(card, VIEW_W / 2, y + 14, (t >> 2) & 1 ? '#ffffff' : '#ff2e6c', 'center');
+        if (b.reserve > 0 && !b.loose) {
           // How long before the next wing is sent for.
           const left = Math.max(0, 1 - b.exposeT / exposeWindow(sim));
           g.fillStyle = '#ffb347';

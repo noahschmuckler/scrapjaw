@@ -3,11 +3,12 @@ import { ARMOR, BAY, BOSSCORE, BULKHEAD, GIRDER, GRAB, HULLBLOCK, MATERIALS, NES
 import { dropPickup, hazardHit, nearestGraft, onKill, orbitBlock, rollCache, rollSite, SLOTS, yankGraft } from './grafts';
 import type { Sim } from './sim';
 import { Debris, T } from './sim';
+import { breakaway, nextTactic, stepTactics } from './tactics';
 import { CELL, cellX, colOf, COLS, ROWS, TOP, VIEW_H, VIEW_W } from './world';
 
 export interface EnemyDef {
   id: string;
-  behavior: 'drone' | 'rammer' | 'bomb' | 'claw' | 'mite' | 'sapper' | 'orbiter' | 'bounty';
+  behavior: 'drone' | 'rammer' | 'bomb' | 'claw' | 'mite' | 'sapper' | 'orbiter' | 'bounty' | 'mine' | 'heart';
   hp: number;
   radius: number;
   speed: number;
@@ -111,6 +112,31 @@ export function stepEnemies(sim: Sim): void {
     if (d.behavior === 'bounty') {
       stepBounty(sim, e);
       continue;
+    }
+    if (d.behavior === 'heart') {
+      // A boss core flying loose: it roams under its hull and never comes down to ram.
+      const b = sim.boss;
+      if (e.t % 90 === 1) {
+        const top = b ? sim.world.cellY(b.bottomRow + 1) + 26 : 80;
+        e.x0 = Math.max(30, Math.min(VIEW_W - 30, s.x + sim.rng.range(-90, 90)));
+        e.a0 = sim.rng.range(top, Math.max(top + 10, 250));
+      }
+      e.x += Math.max(-d.speed, Math.min(d.speed, (e.x0 - e.x) * 0.05));
+      e.y += Math.max(-d.speed, Math.min(d.speed, (e.a0 - e.y) * 0.05));
+      hazardHit(sim, e.x, e.y, d.radius);
+      continue;
+    }
+    if (d.behavior === 'mine') {
+      // Drifts to its spot and sits there. Shoot it and it is gone; leave it and it bursts into a ring.
+      e.x += Math.max(-d.speed, Math.min(d.speed, (e.x0 - e.x) * 0.06));
+      e.y += Math.max(-d.speed, Math.min(d.speed, (e.a0 - e.y) * 0.06));
+      e.warn = e.t > T.boss.mineFuse - 70;
+      if (e.t >= T.boss.mineFuse) {
+        e.hp = 0;
+        for (let k = 0; k < 8; k++) sim.addEnemyBullet(e.x, e.y, Math.cos((k / 8) * Math.PI * 2 + 0.39) * 1.1, Math.sin((k / 8) * Math.PI * 2 + 0.39) * 1.1);
+        sim.events.push({ t: 'enemyDie', x: e.x, y: e.y });
+        continue;
+      }
     }
     switch (d.behavior) {
       case 'drone': {
@@ -328,7 +354,7 @@ export function turretLeft(sim: Sim, col: number): number {
 export function stepOccupants(sim: Sim): void {
   const w = sim.world;
   const boss = sim.boss;
-  let gens = 0, coreHp = 0, coreN = 0, cx = 0, cy = 0, mites = -1;
+  let gens = 0, coreHp = 0, coreN = 0, cx = 0, cy = 0, mites = -1, vents = 0;
   for (let r = TOP; r < TOP + VIEW_H / CELL; r++) {
     for (let c = 0; c < COLS; c++) {
       const i = r * COLS + c;
@@ -353,6 +379,7 @@ export function stepOccupants(sim: Sim): void {
         b.a = c;
         sim.events.push({ t: 'launch', x, y });
       } else if (m === VENT) {
+        vents++;
         if (boss?.entered) {
           // Smelter-Eye: every surviving vent pours when the wave drops, except those over the safe gap.
           if (boss.waveT === 1 && Math.abs(x - boss.waveGap) > 24) sim.addEnemyBullet(x, y + 6, 0, T.enemy.slagSpeed);
@@ -396,7 +423,15 @@ export function stepOccupants(sim: Sim): void {
     boss.gens = gens;
     boss.coreHp = coreHp;
     boss.coreCells = coreN;
+    boss.vents = vents;
     if (coreN) (boss.cx = cx / coreN), (boss.cy = cy / coreN);
+    const e = boss.loose;
+    if (e) {
+      // The core is flying: its hit points are the loose core's.
+      boss.coreCells = e.hp > 0 ? 1 : 0;
+      boss.coreHp = Math.max(0, e.hp) / boss.tough;
+      if (e.hp > 0) (boss.cx = e.x), (boss.cy = e.y);
+    }
     if (coreHp > boss.coreMax) boss.coreMax = coreHp;
   }
 }
@@ -409,6 +444,7 @@ export const keelHp = (sim: Sim): number =>
 const WING_W = 6, SLOT_L = 7, SLOT_R = 21, BLOCK_L = 13, BLOCK_R = 20;
 /** A wing's payload, outer edge on the left: a = the shield thing (buried), b and c = attack points on the leading edge. */
 const PAYLOAD = ['HHPPHH', 'HPPPPH', 'HPPPPA', 'HPaPPA', 'KPPPPK', 'KbPKcK'];
+const SHIELDS = ['shieldgen', 'nest', 'shutter'];
 
 /**
  * Lower a reinforcement wing into the emptier side slot. It rides a boom that reaches up out of
@@ -428,6 +464,7 @@ export function launchWing(sim: Sim): void {
   b.side = side;
   b.reserve--;
   b.rush = false;
+  b.wingKind = b.wingPlan.length ? b.wingPlan[b.wingsSent++ % b.wingPlan.length] : 'battery';
   const h = b.coreRow + 4;
   const mat = new Uint8Array(WING_W * h), hp = new Uint8Array(WING_W * h);
   const id = (name: string) => MATERIALS.findIndex((m) => m.id === name);
@@ -447,7 +484,10 @@ export function launchWing(sim: Sim): void {
   PAYLOAD.forEach((line, k) => {
     for (let c = 0; c < WING_W; c++) {
       const ch = line[c];
-      const m = ch === 'H' ? HULLBLOCK : ch === 'P' ? skin : ch === 'A' ? ARMOR : ch === 'K' ? BULKHEAD : id(b.def.kit[ch === 'a' ? 0 : ch === 'b' ? 1 : 2]);
+      // A wing never carries a new shield: where the generator sat there is armor now, or a third gun on a battery wing.
+      const part = b.def.kit[ch === 'a' ? 0 : ch === 'b' ? 1 : 2];
+      const gun = SHIELDS.includes(part) ? (b.wingKind === 'battery' && ch === 'a' ? id(b.def.kit[2]) : ARMOR) : id(part);
+      const m = ch === 'H' ? HULLBLOCK : ch === 'P' ? skin : ch === 'A' ? ARMOR : ch === 'K' ? BULKHEAD : gun;
       put(c, h - PAYLOAD.length + k, m);
     }
   });
@@ -457,7 +497,7 @@ export function launchWing(sim: Sim): void {
 }
 
 /** A ring of shots from the core. They start at the first clear spot along each ray, so the boss's own hull does not eat them. */
-function radial(sim: Sim, x: number, y: number, n: number, speed: number): void {
+export function radial(sim: Sim, x: number, y: number, n: number, speed: number): void {
   const rot = sim.rng.float() * Math.PI;
   for (let k = 0; k < n; k++) {
     const a = rot + (k / n) * Math.PI * 2;
@@ -498,7 +538,11 @@ function stepReinforce(sim: Sim, b: NonNullable<Sim['boss']>): void {
     const dx = sim.ship.x - b.cx, dy = sim.ship.y - b.cy, d = Math.hypot(dx, dy) || 1;
     if (d < 70) (sim.ship.kx += (dx / d) * 3), (sim.ship.ky += (dy / d) * 3);
     sim.events.push({ t: 'coreBreak', x: b.cx, y: b.cy, stage: 3 - q });
+    if (q === 0 && b.finale && !b.loose && b.coreHp > 0) breakaway(sim, b);
+    nextTactic(sim, b);
   }
+  stepTactics(sim, b);
+  if (b.loose) return;
   b.exposeT = b.gens === 0 ? b.exposeT + 1 : 0;
   if (b.reserve > 0 && !b.door && (b.rush || b.exposeT >= exposeWindow(sim)) && !wingInFlight(sim)) launchWing(sim);
 
@@ -539,24 +583,21 @@ export function stepBoss(sim: Sim): void {
     }
     const p = b.def.phases[b.phase];
     if (b.waveT > 0) b.waveT--;
-    if (b.locked && p.wavePeriod && sim.frame % hasten(sim, p.wavePeriod) === 0) {
+    if (b.locked && !b.open && b.vents > 0 && p.wavePeriod && sim.frame % hasten(sim, p.wavePeriod) === 0) {
       // Slag wave: the vents glow, and the dark stretch is where to stand.
       b.waveT = 56;
       b.waveGap = sim.rng.range(30, VIEW_W - 30);
       sim.events.push({ t: 'wave' });
-    }
-    if (b.locked && p.burstPeriod && sim.frame % hasten(sim, p.burstPeriod) === 0) {
-      radial(sim, b.cx, b.cy, (p.burstCount ?? 8) + (hpThreat(sim) >> 1), 1.2);
-      sim.events.push({ t: 'enemyShoot', x: b.cx, y: b.cy });
     }
     if (b.coreCells === 0) {
       // Core gone: nothing holds the hull together any more. Chain detonations, then it all falls.
       b.dying = 1;
       sim.bossKills++;
       sim.tonnage += 2000 * sim.havoc;
-      sim.enemies.forEach((e) => (e.def.behavior === 'bomb' || e.def.behavior === 'claw' || e.def.behavior === 'mite') && (e.hp = 0));
+      sim.enemies.forEach((e) => (e.def.behavior === 'bomb' || e.def.behavior === 'claw' || e.def.behavior === 'mite' || e.def.behavior === 'mine') && (e.hp = 0));
       sim.regrow.length = 0;
       b.waveT = 0;
+      b.pull = 0;
       sim.enemyBulletCount = 0;
       const w = sim.world;
       // Whatever held it from above lets go too: the neck and the wing booms shear off out of sight.

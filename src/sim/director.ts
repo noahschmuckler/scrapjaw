@@ -353,7 +353,7 @@ export class Director {
     for (let k = 0; k < heat - 2; k++) sim.spawn('rammer', sim.rng.range(30, 240), -16 - k * 22, k);
   }
 
-  private wave(sim: Sim, slow: number, extra = 0): void {
+  wave(sim: Sim, slow: number, extra = 0): void {
     // Spawn density: +6% per Threat, capped.
     // Past the health cap, Threat widens every wave.
     const over = overThreat(sim);

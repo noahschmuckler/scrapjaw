@@ -2,6 +2,7 @@ import coreData from '../data/cores.json';
 import tuning from '../data/tuning.json';
 import { Collapse } from './collapse';
 import { Director } from './director';
+import { spawnPods } from './tactics';
 import { damageEnemy, Enemy, hurtEnemiesIn, shutterOpen, spawnEnemy, stepBoss, stepEnemies, stepEnemyBullets, stepOccupants } from './enemies';
 import type { BossDef } from './gen';
 import {
@@ -138,6 +139,8 @@ export type SimEvent =
   | { t: 'shock'; x: number; y: number }
   | { t: 'site'; won: boolean }
   | { t: 'wave' }
+  | { t: 'tactic'; name: string; hint: string }
+  | { t: 'breakaway'; x: number; y: number }
   | { t: 'regrow'; x: number; y: number }
   | { t: 'mirror'; x: number; y: number }
   | { t: 'latch'; x: number; y: number }
@@ -187,6 +190,27 @@ export interface BossState {
   hurt: number;
   /** Core plating: damage to the core is divided by this (how Threat scales a core past what one cell can hold). */
   tough: number;
+  /** The shield has been broken once: it never comes back, and the tactic deck runs. */
+  open: boolean;
+  /** This fight's attacks, drawn at random when the arena locks. */
+  deck: string[];
+  /** Which card of the deck is running, and for how long (negative = the lull before it starts). */
+  act: number;
+  actT: number;
+  /** Order of wing kinds for this fight (battery, door, pods). */
+  wingPlan: string[];
+  wingKind: string;
+  wingsSent: number;
+  /** The core will tear loose for the last quarter; and the loose core once it has. */
+  finale: boolean;
+  loose: Enemy | null;
+  /** Gravity well is pulling (for the renderer). */
+  pull: number;
+  spin: number;
+  gapTo: number;
+  laneY: number;
+  /** Slag vents it still has. */
+  vents: number;
 }
 
 /** `loop` = full laps of the six biomes: each lap the bosses bring one more wing. */
@@ -195,6 +219,7 @@ export const newBoss = (def: BossDef, bottomRow: number, live: boolean, loop: nu
   gens: 0, coreHp: 0, coreCells: 0, coreMax: 0, phase: 0, dying: 0, cacheGroup: 0,
   firstKill: false, rerolled: false, waveT: 0, waveGap: 135, done: false, cx: 135, cy: 60,
   reserve: Math.min(T.boss.reserveMax, T.boss.reserve + loop + (threat >> 1)), exposeT: 0, side: 1, coreRow: -1, door: null, quarter: 3, rush: false, hurt: 0, tough: 1,
+  open: false, deck: [], act: 0, actT: 0, wingPlan: [], wingKind: '', wingsSent: 0, finale: false, loose: null, pull: 0, spin: 0, gapTo: 135, laneY: 300, vents: 0,
 });
 
 /** A Demolition Site: the camera locks on a huge structure until it is wrecked or time runs out. */
@@ -700,7 +725,7 @@ export class Sim {
     if (m === 0) return HIT_NONE;
     const x = cellX(i % COLS) + 4;
     const y = w.cellY((i / COLS) | 0) + 4;
-    const shielded = (m === BOSSCORE && !!this.boss && this.boss.gens > 0) || (m === SHUTTER && !shutterOpen(this));
+    const shielded = (m === BOSSCORE && !!this.boss && this.boss.gens > 0 && !this.boss.open) || (m === SHUTTER && !shutterOpen(this));
     const mirrored = !!MATERIALS[m].mirror && type === Dmg.Bullet;
     if (mirrored && this.frame >= this.mirrorAt && y > 0) {
       this.mirrorAt = this.frame + 12;
@@ -1206,7 +1231,8 @@ export class Sim {
     const side = s.col < COLS / 2 ? -1 : 1;
     this.events.push({ t: 'dock', x: cellX(s.col) + s.w * 4, y: this.world.toScreen(s.y + (s.h - 3) * CELL) });
     if (b && !b.dying) {
-      b.door = { side, t: 0 };
+      if (b.wingKind === 'door') b.door = { side, t: 0 };
+      else if (b.wingKind === 'pods') spawnPods(this, 3, 40);
       b.exposeT = 0;
     }
   }

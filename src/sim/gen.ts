@@ -23,6 +23,8 @@ export interface BossDef {
   shutterShield?: boolean;
   /** Rings of orbiters around the core: [radius, count, direction]. */
   orbiters?: number[][];
+  /** Signature attack: always in this boss's tactic deck. */
+  tactic?: string;
   /** Titans only: the two bosses it was built from (their signatures can drop). */
   signatures?: string[];
   titan?: boolean;
@@ -732,6 +734,7 @@ export function makeTitan(rng: Rng, loop: number, sector: number): BossDef {
     phases, half: [a.half[0], b.half[1]], shieldName: 'SHIELD',
     nestShield: a.nestShield || b.nestShield, shutterShield: a.shutterShield || b.shutterShield,
     orbiters: orbiters.length ? orbiters : undefined,
+    tactic: a.tactic,
   };
 }
 

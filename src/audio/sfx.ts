@@ -336,6 +336,13 @@ export class Sfx {
           if (e.won) [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone('triangle', f, f, 0.22, 0.16, i * 0.08));
           else [392, 330, 262].forEach((f, i) => this.tone('square', f, f * 0.9, 0.25, 0.12, i * 0.14));
           break;
+        case 'tactic':
+          [0, 0.12].forEach((d) => this.tone('square', 330, 494, 0.1, 0.1, d));
+          break;
+        case 'breakaway':
+          this.hiss('lowpass', 2000, 120, 0.6, 0.7);
+          this.tone('sawtooth', 200, 1200, 0.5, 0.25);
+          break;
         case 'wave':
           this.tone('sawtooth', 110, 220, 0.5, 0.16);
           break;
