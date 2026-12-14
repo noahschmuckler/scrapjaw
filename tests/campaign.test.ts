@@ -192,12 +192,11 @@ describe('steeper bosses and Site waves', () => {
       }
       return most;
     };
-    const per = T.havoc.breaksPerStep;
     expect(new Sim(1).heat).toBe(0);
     expect(squad(0)).toBe(0); // nothing before the first ordinary wave
-    expect(squad(per * 1)).toBe(2); // one star: a pair
-    expect(squad(per * 5)).toBeGreaterThan(squad(per * 3));
-    expect(squad(per * 8)).toBeGreaterThanOrEqual(8); // five stars: six drones and three rammers
+    expect(squad(Sim.havocAt(2))).toBe(2); // one star: a pair
+    expect(squad(Sim.havocAt(6))).toBeGreaterThan(squad(Sim.havocAt(4)));
+    expect(squad(Sim.havocAt(9))).toBeGreaterThanOrEqual(8); // five stars: six drones and three rammers
   });
 });
 
@@ -243,7 +242,7 @@ describe('the debt and the company', () => {
     const fl = new C.Flight(m, sim);
     let p = fl.step();
     for (let k = 0; k < 70; k++) {
-      sim.havocChain = T.havoc.breaksPerStep * 6;
+      sim.havocChain = Sim.havocAt(7);
       sim.havocTimer = 100;
       sim.step(NO_INPUT);
       p = fl.step();
@@ -373,5 +372,36 @@ describe('past the Threat cap', () => {
     const at = [escorts(cap), escorts(cap + 1), escorts(cap + 5)];
     expect(at[1]).toBeGreaterThan(at[0]);
     expect(at[2]).toBeGreaterThan(at[1]);
+  });
+});
+
+describe('Havoc builds steadily', () => {
+  it('one huge collapse cannot jump it to the top, and it cools a level at a time', () => {
+    const sim = new Sim(2);
+    sim.director.mission(sim, ['flow'], 0, 0, true); // no patrols, no heat squads
+    sim.director.empty = true;
+    sim.step(NO_INPUT);
+    for (let k = 0; k < 2000; k++) sim.bumpHavoc(); // two thousand breaks in one frame
+    expect(sim.havoc).toBe(1);
+    // Breaking flat out, each level still has to be held before the next.
+    let at9 = 0;
+    const seen: number[] = [];
+    for (let f = 1; f <= 60 * 40 && !at9; f++) {
+      sim.ship.iframes = 99; // nothing Rattles the chain away
+      sim.step(NO_INPUT);
+      for (let k = 0; k < 50; k++) sim.bumpHavoc();
+      if (sim.havoc !== seen[seen.length - 1]) seen.push(sim.havoc);
+      if (sim.havoc === T.havoc.maxMult) at9 = f;
+    }
+    expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(at9).toBeGreaterThan(T.havoc.levelHold * 7);
+    // Stop breaking things: down one step at a time.
+    const down: number[] = [];
+    for (let f = 0; f < 60 * 20; f++) {
+      sim.ship.iframes = 99;
+      sim.step(NO_INPUT);
+      if (sim.havoc !== down[down.length - 1]) down.push(sim.havoc);
+    }
+    expect(down).toEqual([9, 8, 7, 6, 5, 4, 3, 2, 1]);
   });
 });

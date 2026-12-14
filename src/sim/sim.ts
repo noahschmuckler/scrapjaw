@@ -327,6 +327,9 @@ export class Sim {
   peakHavoc = 1;
   havocChain = 0;
   havocTimer = 0;
+  /** Chain points banked this frame, and the frame Havoc last went up. */
+  private havocFrame = 0;
+  private havocUpAt = -9999;
   rattles = 0;
   readonly core: CoreDef;
   readonly bodyHalf: number;
@@ -368,12 +371,32 @@ export class Sim {
   }
 
   get havoc(): number {
-    return 1 + Math.min(T.havoc.maxMult - 1, Math.floor(this.havocChain / T.havoc.breaksPerStep));
+    let lv = 1, need = 0;
+    for (const step of T.havoc.steps) {
+      need += step;
+      if (this.havocChain < need || lv >= T.havoc.maxMult) break;
+      lv++;
+    }
+    return lv;
+  }
+
+  /** Chain points needed to stand at a Havoc level. */
+  static havocAt(level: number): number {
+    let need = 0;
+    for (let k = 0; k < level - 1 && k < T.havoc.steps.length; k++) need += T.havoc.steps[k];
+    return need;
   }
 
   bumpHavoc(): void {
-    this.havocChain++;
     this.havocTimer = T.havoc.decayFrames;
+    // Havoc builds steadily: each level costs more than the last, one big collapse cannot bank more
+    // than a couple of points a frame, and a level has to be held a moment before the next can be reached.
+    if (this.havocFrame >= T.havoc.perFrame) return;
+    this.havocFrame++;
+    const lv = this.havoc;
+    const cap = this.frame - this.havocUpAt < T.havoc.levelHold ? Sim.havocAt(lv + 1) - 1 : Infinity;
+    if (this.havocChain < cap) this.havocChain++;
+    if (this.havoc > lv) this.havocUpAt = this.frame;
     if (this.havoc > this.peakHavoc) this.peakHavoc = this.havoc;
   }
 
@@ -425,7 +448,13 @@ export class Sim {
     stepPickups(this, dy);
 
     if (this.rampage > 0 && --this.rampage === 0) this.shockwave();
-    if (this.havocTimer > 0 && --this.havocTimer === 0) this.havocChain = 0;
+    this.havocFrame = 0;
+    // Left alone, Havoc cools one level at a time rather than collapsing to nothing.
+    if (this.havocTimer > 0 && --this.havocTimer === 0) {
+      const lv = this.havoc;
+      this.havocChain = Sim.havocAt(lv - 1);
+      if (lv > 2) this.havocTimer = T.havoc.stepDownFrames;
+    }
   }
 
   /** Rampage ends with a shockwave that cracks every cell on screen by 1 hp. */

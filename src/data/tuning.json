@@ -46,7 +46,10 @@
  },
  "havoc": {
   "decayFrames": 180,
-  "breaksPerStep": 15,
+  "steps": [15, 25, 40, 60, 85, 115, 150, 190],
+  "perFrame": 2,
+  "levelHold": 150,
+  "stepDownFrames": 100,
   "maxMult": 9,
   "heatAt": [2, 4, 6, 8, 9],
   "heatPeriod": 520,
