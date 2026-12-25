@@ -59,13 +59,19 @@ describe('smash', () => {
     run(a, 120); run(a, 70, { smash: true }); a.step(NO_INPUT);
     expect(a.ship.dashMax).toBeGreaterThan(quick.d); expect(a.ship.shieldR).toBeGreaterThan(quick.r);
   });
-  it('bursts scaffold but bounces off a bulwark and dents its engines', () => {
-    const a = playing(); run(a, 90); const s = a.ship, c = Math.floor(s.u), r = Math.floor(a.v) + 7;
-    (a as unknown as { bulwark(c: number, w: number, r: number): unknown }).bulwark(c - 1, 4, r);
-    for (let k = -1; k < 3; k++) a.set(c + k, r + 3, Mat.Girder);
-    const hp = a.islands[0].engines.reduce((n, e) => n + e.hp, 0); tapSmash(a); const seen = run(a, 25);
-    expect(seen).toContain('bounce'); expect(a.at(c, r)).toBe(Mat.Bulwark);
-    expect(a.islands[0].engines.reduce((n, e) => n + e.hp, 0)).toBeLessThan(hp);
+  /** A bulwark dead ahead with scaffold on it, and a ship about to hit it. */
+  const facing = (w: number, graft = 0) => {
+    const a = playing(); run(a, 60); const r = Math.floor(a.v) + 4; (a as unknown as { bulwark(c: number, w: number, r: number): unknown }).bulwark(-w / 2, w, r); a.grafts.fill(null); if (graft) a.grafts[0] = a.graft('ram', graft); a.ship.iframes = 0;
+    return { a, r, plates: () => { let n = 0; for (let c = -w / 2; c < w / 2; c++) for (let y = 0; y < 3; y++) if (a.at(c, r + y) === Mat.Bulwark) n++; return n; } };
+  };
+  it('bores into a bulwark, and the shield outlasts the boring', () => {
+    const { a, r, plates } = facing(8); tapSmash(a); const seen = run(a, 30); expect(seen).toContain('grind'); expect(plates()).toBeLessThan(24); expect(seen).not.toContain('hit'); expect(a.at(0, r)).toBe(0);
+  });
+  it('goes clean through one with a Ram, or in a Rampage', () => {
+    for (const w of [4, 6, 8]) {
+      const x = facing(w, 3); tapSmash(x.a); run(x.a, 30); expect(x.a.v, `ram, width ${w}`).toBeGreaterThan(x.r + 3);
+      const y = facing(w); y.a.meter = T.meter.max; const seen = run(y.a, 1, { rampage: true }).concat(run(y.a, 90, { my: 1 })); expect(y.a.v, `rampage, width ${w}`).toBeGreaterThan(y.r + 3); expect(seen).not.toContain('hit');
+    }
   });
 });
 
@@ -75,7 +81,16 @@ describe('bulwarks', () => {
     for (let y = 0; y < 5; y++) for (let c = 10; c < 14; c++) a.set(c, r + 3 + y, Mat.Plate);
     return { a, r, isle };
   };
-  it('cannot be broken', () => { const { a, r } = built(); expect(a.hurtCell(11, r, 1e6)).toBe(false); expect(a.at(11, r)).toBe(Mat.Bulwark); });
+  it('are only tough: plate wears down under gunfire like everything else', () => {
+    const { a, r } = built(); expect(a.hurtCell(11, r, T.bulwark.hp - 1)).toBe(false); expect(a.hurtCell(11, r, 1)).toBe(true); expect(a.at(11, r)).toBe(0);
+    const b = playing(); (b as unknown as { bulwark(c: number, w: number, r: number): { engines: { hp: number }[] } }).bulwark(-3, 6, 46).engines[1].hp = 0;
+    expect(run(b, 300, { fire: true })).toContain('break'); expect(b.at(0, 46) && b.at(-1, 46)).toBe(0);
+  });
+  it('lose the engine with the plate it hangs from, and a half with no engine left falls', () => {
+    const { a, r, isle } = built(); a.hurtCell(10, r, 99); expect(isle.engines[0].hp).toBe(0); expect(a.islands[0].alive).toBe(true);
+    for (let y = 0; y < 8; y++) a.hurtCell(12, r + y, 999), a.hurtCell(11, r + y, 999); // cut down the middle: the left half has lost its engine
+    run(a, 5); expect(a.at(10, r + 2)).toBe(0);
+  });
   it('hold what is built on them; cut off, it falls toward you', () => {
     const { a, r } = built(); a.collapse(); expect(a.slabs).toHaveLength(0);
     for (let c = 10; c < 14; c++) a.hurtCell(c, r + 3, 99);

@@ -24,7 +24,7 @@ const CREWS = ['DEEP CREW 4', 'THE BRASSBEARDS', 'LAMP SECTION', 'DEEP CREW 9', 
 export interface Job { hulk: string; crew: string; prep: string; quota: number; pay: number }
 /** Three hulks on the board. The first is always the plainest. */
 export function offers(rng: Rng, round: number): Job[] {
-  const pool = Object.keys(PREPS).filter((k) => k !== 'clean'), names = [...HULKS], out: Job[] = [], base = 430 + 190 * Math.min(round - 1, 7);
+  const pool = Object.keys(PREPS).filter((k) => k !== 'clean'), names = [...HULKS], out: Job[] = [], base = 430 + 260 * Math.min(round - 1, 7);
   for (let k = 0; k < 3; k++) {
     const prep = k === 0 && round < 3 ? 'clean' : pool.splice(rng.int(pool.length), 1)[0], P = PREPS[prep];
     out.push({ hulk: names.splice(rng.int(names.length), 1)[0], crew: CREWS[rng.int(CREWS.length)], prep, quota: Math.round((base * P.quota) / 10) * 10, pay: Math.round(((150 + 30 * Math.min(round - 1, 8)) * P.pay) / 5) * 5 });

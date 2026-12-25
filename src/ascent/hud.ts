@@ -157,7 +157,7 @@ export class Hud {
   }
   private tips(a: Ascent, touch: boolean): void {
     if (a.round > 1) return; const v = a.v, y = this.h * 0.31, c = this.w / 2, say = (l1: string, l2: string) => { this.text(l1, c, y, '#ffffff', 'center'); this.text(l2, c, y + 9, '#9feaff', 'center'); };
-    if (this.pops.length) return; if (v < 20) say(touch ? 'LEFT THUMB TO FLY' : 'WASD OR ARROWS TO FLY', 'YOUR GUNS FIRE THEMSELVES'); else if (!this.seen.smash && v < 90) say(touch ? 'TAP SMASH TO RAISE THE SHIELD' : 'TAP SHIFT OR K TO SMASH', 'SHIELD UP: NOTHING CAN HURT YOU'); else if (!this.seen.engine && v < 170) say('BULWARKS CANNOT BE BROKEN', 'SHOOT OUT THE HOVER ENGINES UNDERNEATH');
+    if (this.pops.length) return; if (v < 20) say(touch ? 'LEFT THUMB TO FLY' : 'WASD OR ARROWS TO FLY', 'YOUR GUNS FIRE THEMSELVES'); else if (!this.seen.smash && v < 90) say(touch ? 'TAP SMASH TO RAISE THE SHIELD' : 'TAP SHIFT OR K TO SMASH', 'SHIELD UP: NOTHING CAN HURT YOU'); else if (!this.seen.engine && v < 170) say('BULWARKS ARE TOUGH, BUT THEY BREAK', 'HOLD SMASH TO PUNCH THROUGH ONE');
   }
   private intro(a: Ascent, t: number, touch: boolean): void {
     const f = a.phaseT, W = this.w, H = this.h, cx = W / 2, g = this.g, bar = floor(H * 0.07 * min(1, f / 30) * min(1, max(0, (T.round.intro - f) / 40))); g.fillStyle = '#03050c'; g.fillRect(0, 0, W, bar); g.fillRect(0, H - bar, W, bar);

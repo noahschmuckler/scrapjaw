@@ -66,6 +66,7 @@ export class Boom {
         case 'smashEnd': if ((g = this.ok('end', 0.05))) { this.tone(g, 'sine', 1750, 640, 0.17, 0.055); this.hiss(g, 'highpass', 7000, 3000, 0.16, 0.05); } break;
         case 'smashReady': if ((g = this.ok('ready', 0.05))) { this.tone(g, 'triangle', 660, 660, 0.05, 0.06); this.tone(g, 'triangle', 990, 990, 0.09, 0.07, 0.05); } break;
         case 'charged': if ((g = this.ok('chg', 0.05))) { this.tone(g, 'square', 880, 1760, 0.12, 0.05); this.tone(g, 'sine', 1760, 1760, 0.2, 0.05, 0.08); } break;
+        case 'grind': if ((g = this.ok('grind', 0.07))) { this.hiss(g, 'bandpass', 3400, 900, 0.12, 0.16); this.tone(g, 'sawtooth', 88 + Math.random() * 40, 60, 0.12, 0.13); if (e.first) this.tone(g, 'sine', 110, 34, 0.4, 0.4); } break;
         case 'bounce': if ((g = this.ok('bounce', 0.05))) { this.tone(g, 'sine', 95, 26, 0.6, 0.55); [211, 317, 523, 811].forEach((f) => this.tone(g!, 'triangle', f, f * 0.985, 0.9, 0.06)); this.hiss(g, 'bandpass', 2600, 300, 0.25, 0.28); } break;
         case 'eat': if ((g = this.ok('eat', 0.022))) this.tone(g, 'sine', 700 + Math.random() * 500, 2300, 0.07, 0.05); break;
         case 'wake': if ((g = this.ok('wake', 0.12))) { for (let k = 0; k < 6; k++) this.hiss(g, 'bandpass', 1500 + k * 260, 900, 0.03, 0.05, 5, k * 0.042); this.tone(g, 'sawtooth', 90, 240, 0.4, 0.03, 0.2); } break;

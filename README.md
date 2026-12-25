@@ -53,9 +53,11 @@ Scrapjaw's playfield rolled into a shaft, seen from inside, climbing away from a
   quota pays in full plus a bonus; missing it pays by the ton. The list is `PREPS` in `src/ascent/yard.ts`.
 - **Up is up.** Every round opens looking back down at the planet, with wreckage falling past and burning up, before the camera
   swings round to look up the shaft. Whatever comes loose above you therefore falls toward you.
-- **Bulwarks** (yellow and graphite, on hover engines) cannot be broken, and the ship slides off the nearer edge of one rather
-  than sticking under it. Everything rusty is built on them. Shoot out the engines
-  underneath and the whole structure comes down. Cut a piece off its bulwark and that piece comes down.
+- **Bulwarks** (yellow and graphite, on hover engines) carry everything rusty. They are tough, but nothing in the shaft is
+  unbreakable: guns wear the plate down (it glows as it goes), a tapped Smash bores a hole, a charged one or a Wrecking Ram goes
+  clean through, and a Rampage grinds through without slowing. An engine goes with the plate it hangs from. A bulwark stays up
+  until its last engine dies, then the whole structure comes down; cut off a piece with no engine under it and that piece falls.
+  If you meet one nose first and do nothing, the ship slides off its nearer edge.
 - **Smash** folds the ship into a riveted iron ball with a toothed track round it. While it is shut nothing hurts you: it rolls
   through what it touches and eats shots, which feed the Rampage meter. The white ring is how long it has left. When the plates
   hinge open and you see the ship, you are exposed again. Charged it glows orange; in a Rampage it stays shut and turns gold.

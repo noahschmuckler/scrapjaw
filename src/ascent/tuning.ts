@@ -16,11 +16,15 @@ export const TUNE = {
     /** Cooldown frames given back per thing broken: a good line through a wreck chains. */
     refund: 1.1,
     engineDmg: 13,
+    /** What the ball's teeth take off each bulwark plate in reach, per frame: a tap, times (1 + 1.6) charged, plus each Ram mark; and in a Rampage. */
+    bite: 5, biteRam: 0.35, grind: 13,
+    /** Extra shield frames once the teeth are in plate, so that what you undercut does not land on you as it opens. */
+    biteLinger: 26,
   },
   meter: { max: 70, perCell: 2, perOrb: 1, frames: 420 },
   chain: { frames: 150 },
   blast: { tank: 2.7, mortar: 2.4 },
-  bulwark: { engineHp: 34, score: 2500, heap: 0.4 },
+  bulwark: { hp: 30, engineHp: 34, score: 2500, heap: 0.4 },
   moth: { hp: 4, lunaHp: 22, lunaHeap: 0.4, awake: 3, near: 30, litFrames: 40, wakeFrames: 64, speed: 8, every: 100, dive: 20, heap: 0.035 },
   orb: { speed: 13 },
   queen: { every: 3, hp: 460, perRound: 170, smash: 16 },

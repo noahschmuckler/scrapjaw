@@ -3,7 +3,7 @@
  *
  * The 2D game's grid is wrapped round a shaft. `u` is the lane (0..N, wraps), `v` is altitude in cells
  * (up the shaft, away from the planet), `h` is how far something stands in from the wall. Gravity runs
- * toward -v, which on screen is toward the player. Bulwarks hold themselves up; everything else hangs off them.
+ * toward -v, which on screen is toward the player. Bulwarks hold themselves up while an engine runs; everything else hangs off them.
  */
 import { Rng } from '../sim/rng';
 import { GRAFTS, SLOTS, TUNE as T } from './tuning';
@@ -15,8 +15,8 @@ export const R = N / (Math.PI * 2);
 export const DT = 1 / 60;
 
 export const enum Mat { None, Girder, Plate, Window, Crate, Tank, Bulwark }
-export const HP = [0, 2, 5, 3, 4, 2, 255];
-export const MASS = [0, 1, 4, 2, 3, 2, 12];
+export const HP = [0, 2, 5, 3, 4, 2, T.bulwark.hp];
+export const MASS = [0, 1, 4, 2, 3, 2, 4];
 
 export interface Input { mx: number; my: number; fire: boolean; smash: boolean; rampage: boolean; skip: boolean }
 export const NO_INPUT: Input = { mx: 0, my: 0, fire: false, smash: false, rampage: false, skip: false };
@@ -29,6 +29,7 @@ export type Ev =
   | { t: 'smash'; u: number; v: number; charge: number }
   | { t: 'smashEnd'; u: number; v: number }
   | { t: 'bounce'; u: number; v: number; charge: number }
+  | { t: 'grind'; u: number; v: number; first: boolean }
   | { t: 'smashReady' | 'charged' | 'rampageReady' | 'rampage' | 'rampageEnd' }
   | { t: 'eat'; u: number; v: number }
   | { t: 'wake' | 'mothShot'; u: number; v: number; h: number }
@@ -100,7 +101,7 @@ export class Ascent {
 
   ship = {
     u: 0, y: 5, vu: 0, vy: 0, iframes: 0, fire: 0, hull: T.ship.hull,
-    charge: 0, hold: 0, dash: 0, dashMax: 1, dashU: 0, dashV: 0, power: 0, cd: 0, buffer: 0, shield: 0, shieldR: T.smash.radius, shieldAge: 0, broke: 0, struck: false, dead: 0,
+    charge: 0, hold: 0, dash: 0, dashMax: 1, dashU: 0, dashV: 0, power: 0, cd: 0, buffer: 0, shield: 0, shieldR: T.smash.radius, shieldAge: 0, broke: 0, struck: false, biting: false, dead: 0,
   };
   grafts: (Graft | null)[] = [null, null, null, null, null, null];
   meter = 0;
@@ -305,19 +306,20 @@ export class Ascent {
   private addScore(n: number): void { this.score += Math.round(n * this.mult); }
   private link(n = 1): void { this.chain += n; this.chainT = T.chain.frames; this.best.chain = Math.max(this.best.chain, this.chain); }
 
-  /** Damage a standing cell. Bulwarks shrug everything off. Returns true if it broke. */
+  /** Damage a standing cell. Everything breaks; bulwark plate just takes a lot more of it. Returns true if it broke. */
   hurtCell(c: number, r: number, dmg: number, big = false): boolean {
     const m = this.at(c, r);
     if (!m) return false;
     const i = this.idx(c, r), u = wrap(c) + 0.5, v = r + 0.5;
-    if (m === Mat.Bulwark) { this.events.push({ t: 'clang', u, v, h: 1 }); return false; }
     this.hp[i] -= dmg;
     this.stamp++;
-    if (this.hp[i] > 0) { this.events.push({ t: 'chip', u, v, h: 1 }); return false; }
+    if (this.hp[i] > 0) { this.events.push({ t: m === Mat.Bulwark ? 'clang' : 'chip', u, v, h: 1 }); return false; }
     const h = this.hgt[i];
     this.mat[i] = 0;
     this.dirty = this.dirty || 3;
     this.loot(m, u, v, h, big);
+    // An engine goes with the plate it is bolted to.
+    if (m === Mat.Bulwark) for (const I of this.islands) if (I.alive && I.row === r) for (const e of I.engines) if (e.hp > 0 && (e.u === wrap(c) || e.u === wrap(c + 1))) this.stall(I, e);
     return true;
   }
 
@@ -346,10 +348,10 @@ export class Ascent {
     this.events.push({ t: 'blast', u, v, r });
     for (let dr = -Math.ceil(r); dr <= r; dr++) for (let dc = -Math.ceil(r); dc <= r; dc++) {
       const d = Math.hypot(dc, dr);
-      if (d <= r) { const c = Math.floor(u) + dc, rr = Math.floor(v) + dr; if (this.at(c, rr) !== Mat.Bulwark) this.hurtCell(c, rr, dmg * (1 - d / r / 1.6)); }
+      if (d <= r) { const c = Math.floor(u) + dc, rr = Math.floor(v) + dr; this.hurtCell(c, rr, dmg * (1 - d / r / 1.6)); }
     }
     for (const m of this.moths) if (Math.hypot(du(m.u, u), m.v - v) < r + 0.8) this.hurtMoth(m, dmg);
-    for (const s of this.slabs) for (const q of s.cells) if (q.mat !== Mat.Bulwark && Math.hypot(du(s.c + q.c + 0.5, u), s.v + q.r + 0.5 - v) < r) q.hp -= dmg;
+    for (const s of this.slabs) for (const q of s.cells) if (Math.hypot(du(s.c + q.c + 0.5, u), s.v + q.r + 0.5 - v) < r) q.hp -= dmg;
     this.hurtEngines(u, v, r, dmg);
     if (this.queen && Math.hypot(du(this.queen.u, u), this.v + this.queen.off - v) < r + 3) this.hurtQueen(dmg);
   }
@@ -363,14 +365,17 @@ export class Ascent {
         if (e.hp <= 0 || Math.abs(du(e.u, u)) > r + 0.75) continue;
         e.hp -= dmg; e.hurt = 8; hit = true;
         this.events.push({ t: 'engineHit', u: e.u, v: I.row - 0.5 });
-        if (e.hp > 0) continue;
-        const left = I.engines.filter((x) => x.hp > 0).length;
-        this.events.push({ t: 'engine', u: e.u, v: I.row - 0.5, left });
-        this.link(3);
-        if (!left) this.dropIsland(I);
+        if (e.hp <= 0) this.stall(I, e);
       }
     }
     return hit;
+  }
+  private stall(I: Island, e: Island['engines'][number]): void {
+    e.hp = 0;
+    const left = I.engines.filter((x) => x.hp > 0).length;
+    this.events.push({ t: 'engine', u: e.u, v: I.row - 0.5, left });
+    this.link(3); this.dirty = this.dirty || 3;
+    if (!left) this.dropIsland(I);
   }
 
   /** Last engine out: the bulwark and everything built on it comes down the shaft. */
@@ -517,24 +522,29 @@ export class Ascent {
       const sp = sm.speed * (1 + 0.3 * s.power);
       s.dashU = x * sp; s.dashV = y * sp;
       s.shield = s.dash + sm.linger; s.shieldAge = 0; s.shieldR = sm.radius + sm.chargedRadius * s.power + (ram ? 0.35 * ram.level : 0);
-      s.broke = 0; s.struck = false;
+      s.broke = 0; s.struck = false; s.biting = false;
       this.events.push({ t: 'smash', u: s.u, v: this.v, charge: s.power });
     }
 
     const top = T.ship.yMax;
     if (s.dash > 0) {
       s.dash--;
-      this.sweep(s.shieldR, 60, true);
+      const ram = this.has('ram');
+      this.sweep(s.shieldR, 60, sm.bite * (1 + 1.6 * s.power + (ram ? sm.biteRam * ram.level : 0)));
       // The dash slows as it spends itself.
-      const k = 0.45 + 0.55 * (s.dash / s.dashMax);
+      const k = 0.45 + 0.55 * (s.dash / s.dashMax), u0 = s.u, y0 = s.y;
       s.u = wrap(s.u + s.dashU * k * DT);
       s.y = clamp(s.y + s.dashV * k * DT, 1, 27);
-      if (s.dash > 0 && this.bump()) {
-        // A bulwark does not move. The shield takes it, and you are thrown back.
-        this.hurtEngines(s.u, this.v + 1, s.shieldR + 0.4, sm.engineDmg * (1 + 1.6 * s.power));
-        s.dash = 0; s.vy = -15; s.vu = -s.dashU * 0.3; s.shield = Math.min(s.shield, 14);
-        this.events.push({ t: 'bounce', u: s.u, v: this.v, charge: s.power });
-        s.broke += 12;
+      if (this.bump()) {
+        // Bulwark plate holds the ball up while its teeth chew. Through before the dash is spent: on you go. If not, you are
+        // thrown back, and the hole is still there for next time.
+        s.u = u0; s.y = y0; this.back();
+        this.events.push({ t: 'grind', u: s.u, v: this.v, first: !s.biting }); if (!s.biting) { s.biting = true; s.shield += sm.biteLinger; }
+        if (s.dash === 0) {
+          this.hurtEngines(s.u, this.v + 1, s.shieldR + 0.4, sm.engineDmg * (1 + 1.6 * s.power));
+          s.vy = -10; s.dashU *= -1; s.broke += 12;
+          this.events.push({ t: 'bounce', u: s.u, v: this.v, charge: s.power });
+        }
       }
       if (s.dash === 0) { s.cd = Math.max(sm.cdMin, this.cooldown - Math.round(s.broke * sm.refund)); s.vu += s.dashU * 0.25; }
     } else {
@@ -542,10 +552,9 @@ export class Ascent {
       this.slide(input.mx);
       s.vu += input.mx * T.ship.accel * slow * (this.slipping && input.mx * this.slipping < 0 ? 0.25 : 1) * DT; s.vy += input.my * T.ship.accel * 0.8 * slow * DT;
       const drag = Math.exp(-T.ship.drag * DT); s.vu *= drag; s.vy *= drag;
-      if (this.rampage > 0) { this.sweep(T.smash.radius + 0.5, 60, true); }
+      if (this.rampage > 0) this.sweep(T.smash.radius + 0.5, 60, sm.grind);
       // What has come down onto the nose pushes the ship back first; otherwise it could not move sideways at all.
-      const push = () => { for (let k = 0; k < 60 && this.blocked(s.u, this.v) && s.y > 0.2; k++) s.y -= 0.05; };
-      push();
+      this.back();
       const nu = wrap(s.u + s.vu * DT);
       if (!this.blocked(nu, this.v)) s.u = nu; else s.vu *= -0.2;
       let ny = s.y + s.vy * DT;
@@ -553,13 +562,13 @@ export class Ascent {
       ny = Math.max(1, ny);
       if (!this.blocked(s.u, this.base + ny)) s.y = ny; else s.vy = Math.min(0, s.vy);
       // The structure comes down on you as you climb: it pushes, and at the bottom of the screen it crushes.
-      push();
+      this.back();
       if (this.blocked(s.u, this.v)) this.crush();
     }
     if (s.shield > 0 && --s.shield === 0) this.events.push({ t: 'smashEnd', u: s.u, v: this.v });
   }
 
-  /** Nose up against a bulwark: ease the ship toward the nearer way round it, grinding through whatever scaffold is in the way. */
+  /** Nose up against a bulwark: ease the ship toward the nearer way round it, grinding through whatever is in the way. */
   private slide(mx: number): void {
     const s = this.ship, { hw, hl } = T.ship, top = this.v + hl;
     const wall = (u: number) => { for (const x of [-hw, 0, hw]) for (const y of [0.1, 0.9, 1.8]) if (this.solid(u + x, top + y) === Mat.Bulwark) return true; return false; };
@@ -569,39 +578,37 @@ export class Ascent {
       this.slipping = way(1) - mx * T.ship.slipBias <= way(-1) + mx * T.ship.slipBias ? 1 : -1;
     }
     s.vu += this.slipping * T.ship.slip * DT;
-    if (this.frame % 3 === 0) for (const y of [-hl, 0, hl]) { const c = Math.floor(wrap(s.u + this.slipping * (hw + 0.35))), r = Math.floor(this.v + y); if (this.at(c, r) !== Mat.Bulwark) this.hurtCell(c, r, 2); }
+    if (this.frame % 3 === 0) for (const y of [-hl, 0, hl]) { const c = Math.floor(wrap(s.u + this.slipping * (hw + 0.35))), r = Math.floor(this.v + y); this.hurtCell(c, r, this.at(c, r) === Mat.Bulwark ? 5 : 2); }
   }
 
   private crush(): void {
     const s = this.ship;
     this.hit();
-    for (let c = -1; c <= 1; c++) for (let r = -1; r <= 2; r++) if (this.at(Math.floor(s.u) + c, Math.floor(this.v) + r) !== Mat.Bulwark) this.hurtCell(Math.floor(s.u) + c, Math.floor(this.v) + r, 99);
-    // Pinned under a bulwark: slide off its nearer edge.
-    for (let k = 0; k < N / 2 && this.blocked(s.u, this.v); k += 0.5) for (const d of [k, -k]) if (!this.blocked(s.u + d, this.v)) { s.u = wrap(s.u + d); break; }
+    for (let c = -1; c <= 1; c++) for (let r = -1; r <= 2; r++) this.hurtCell(Math.floor(s.u) + c, Math.floor(this.v) + r, 99);
     s.y = Math.max(s.y, 1);
   }
 
   /** Is the ship itself (not its shield) against a bulwark? */
   private bump(): boolean {
     const { hw, hl } = T.ship, s = this.ship;
-    let hit = false;
-    for (const x of [-hw, 0, hw]) for (const y of [-hl, 0, hl + 0.3]) if (this.solid(s.u + x, this.v + y) === Mat.Bulwark) hit = true;
-    for (let k = 0; hit && k < 60 && this.blocked(s.u, this.v); k++) s.y -= 0.05;
-    return hit;
+    for (const x of [-hw, 0, hw]) for (const y of [-hl, 0, hl + 0.3]) if (this.solid(s.u + x, this.v + y) === Mat.Bulwark) return true;
+    return false;
   }
+  private back(): void { const s = this.ship; for (let k = 0; k < 60 && this.blocked(s.u, this.v) && s.y > 0.2; k++) s.y -= 0.05; }
 
-  /** Everything inside the shield: cells burst, bullets are eaten, moths and slabs are wrecked. */
-  private sweep(r: number, dmg: number, eat: boolean): void {
+  /** Everything inside the shield: cells burst, bulwark plate is bitten, bullets are eaten, moths and slabs are wrecked. */
+  private sweep(r: number, dmg: number, bite: number): void {
     const s = this.ship, v = this.v, k = Math.ceil(r);
     for (let dr = -k; dr <= k; dr++) for (let dc = -k; dc <= k; dc++) {
       const c = Math.floor(s.u) + dc, rr = Math.floor(v) + dr;
       if (Math.hypot(du(c + 0.5, s.u), rr + 0.5 - v) > r) continue;
       const m = this.at(c, rr);
-      if (m && m !== Mat.Bulwark && this.hurtCell(c, rr, dmg, true)) s.broke++;
+      if (m === Mat.Bulwark) { if (this.hurtCell(c, rr, bite, true)) s.broke += 3; else if (this.rampage && !s.dash && this.frame % 4 === 0) this.events.push({ t: 'grind', u: s.u, v, first: false }); }
+      else if (m && this.hurtCell(c, rr, dmg, true)) s.broke++;
     }
     for (const m of this.moths) if (Math.hypot(du(m.u, s.u), m.v - v) < r + 0.6) { this.hurtMoth(m, 12); s.broke += 3; }
-    for (const b of this.slabs) for (const q of b.cells) if (Math.hypot(du(b.c + q.c + 0.5, s.u), b.v + q.r + 0.5 - v) < r) { q.hp -= q.mat === Mat.Bulwark ? 12 : dmg; if (q.hp <= 0) s.broke++; }
-    if (eat) this.orbs = this.orbs.filter((o) => {
+    for (const b of this.slabs) for (const q of b.cells) if (Math.hypot(du(b.c + q.c + 0.5, s.u), b.v + q.r + 0.5 - v) < r) { q.hp -= dmg; if (q.hp <= 0) s.broke++; }
+    this.orbs = this.orbs.filter((o) => {
       if (Math.hypot(du(o.u, s.u), o.v - v) > r + 0.2) return true;
       this.events.push({ t: 'eat', u: o.u, v: o.v });
       this.best.eaten++; this.meter = Math.min(T.meter.max, this.meter + T.meter.perOrb); this.addScore(25); this.link(); s.broke += 1;
@@ -631,7 +638,7 @@ export class Ascent {
       else if (g.id === 'rail') {
         g.cd = 84 - 12 * L;
         const c = Math.floor(s.u);
-        for (let r = 1; r < 46; r++) { const rr = Math.floor(this.v) + r; if (this.at(c, rr) === Mat.Bulwark) { this.hurtEngines(s.u, rr, 0.5, 5 + 2 * L); this.hurtCell(c, rr, 0); break; } this.hurtCell(c, rr, 5 + 2 * L); }
+        for (let r = 1; r < 46; r++) { const rr = Math.floor(this.v) + r; if (this.at(c, rr) === Mat.Bulwark) { this.hurtEngines(s.u, rr, 0.5, 5 + 2 * L); this.hurtCell(c, rr, 15 + 6 * L); break; } this.hurtCell(c, rr, 5 + 2 * L); }
         for (const m of this.moths) if (m.v > this.v && m.v < this.v + 46 && Math.abs(du(m.u, s.u)) < 0.9) this.hurtMoth(m, 5 + 2 * L);
         const q = this.queen; if (q && Math.abs(du(q.u, s.u)) < 3) this.hurtQueen(6 + 2 * L);
       } else if (g.id === 'saw') {
@@ -661,7 +668,7 @@ export class Ascent {
       }
       for (const x of this.moths) if (x.hp > 0 && Math.abs(du(x.u, b.u)) < (x.luna ? 1.7 : 1.05) && Math.abs(x.v - b.v) < 1) { if (boom) this.blast(b.u, b.v, T.blast.mortar, b.dmg); else this.hurtMoth(x, b.dmg); return false; }
       if (q && !q.dying && Math.abs(du(q.u, b.u)) < 3.2 && Math.abs(this.v + q.off - b.v) < 1.4) { if (boom) this.blast(b.u, b.v, T.blast.mortar, b.dmg); else this.hurtQueen(b.dmg); return false; }
-      for (const s of this.slabs) for (const k of s.cells) if (k.hp > 0 && Math.abs(du(s.c + k.c + 0.5, b.u)) < 0.6 && Math.abs(s.v + k.r + 0.5 - b.v) < 0.7) { if (k.mat !== Mat.Bulwark) k.hp -= b.dmg; this.events.push({ t: 'chip', u: b.u, v: b.v, h: 1 }); return false; }
+      for (const s of this.slabs) for (const k of s.cells) if (k.hp > 0 && Math.abs(du(s.c + k.c + 0.5, b.u)) < 0.6 && Math.abs(s.v + k.r + 0.5 - b.v) < 0.7) { k.hp -= b.dmg; this.events.push({ t: 'chip', u: b.u, v: b.v, h: 1 }); return false; }
       return b.v < this.base + 90;
     });
   }
@@ -816,9 +823,10 @@ export class Ascent {
         }
       }
     };
-    for (const I of this.islands) if (I.alive) for (let k = 0; k < I.w; k++) for (let r = 0; r < 3; r++) {
-      const i = this.idx(I.c + k, I.row + r);
-      if (I.row + r >= lo && this.mat[i] === Mat.Bulwark && !seen[i]) { seen[i] = 1; todo.push([(I.c + k) % N, I.row + r]); }
+    // Only what an engine still pushes on stays up: cut a bulwark in two and the half with no engine left comes down.
+    for (const I of this.islands) if (I.alive) for (const e of I.engines) if (e.hp > 0) for (let k = -1; k < 1; k++) for (let r = 0; r < 3; r++) {
+      const c = wrap(e.u + k), i = this.idx(c, I.row + r);
+      if (I.row + r >= lo && this.mat[i] === Mat.Bulwark && !seen[i]) { seen[i] = 1; todo.push([c, I.row + r]); }
     }
     flood(null);
     for (let r = lo; r < hi; r++) for (let c = 0; c < N; c++) {
@@ -835,7 +843,7 @@ export class Ascent {
     const [c0, r0] = cells[0];
     const out: SlabCell[] = cells.map(([c, r]) => {
       const i = this.idx(c, r);
-      const q = { c: du(c, c0), r: r - r0, mat: this.mat[i], hp: this.mat[i] === Mat.Bulwark ? 26 : this.hp[i], hgt: this.hgt[i], key: r * N + c };
+      const q = { c: du(c, c0), r: r - r0, mat: this.mat[i], hp: this.hp[i], hgt: this.hgt[i], key: r * N + c };
       this.mat[i] = 0;
       return q;
     });
@@ -871,7 +879,7 @@ export class Ascent {
         const c = Math.floor(wrap(b.c + q.c + 0.5)), v = b.v + q.r, r = Math.floor(v), m = b.age > 8 ? this.at(c, r) : 0;
         if (m) {
           hits++;
-          if (m === Mat.Bulwark) q.hp = 0;
+          if (m === Mat.Bulwark) { this.hurtCell(c, r, q.mat === Mat.Bulwark ? 15 : 2); q.hp = 0; }
           else { const d = 2 + Math.abs(b.vel) * 0.35 * (q.mat === Mat.Bulwark ? 6 : 1); this.hurtCell(c, r, d); q.hp -= 3; }
         }
         for (const x of this.moths) if (x.hp > 0 && x.state !== 'sleep' && b.vel < -6 && Math.hypot(du(x.u, c + 0.5), x.v - v - 0.5) < 1.2) this.hurtMoth(x, 6);

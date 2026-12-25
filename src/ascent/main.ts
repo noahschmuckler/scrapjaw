@@ -80,7 +80,7 @@ export function launch(o: Launch): Handle {
   const step = (input: Input) => {
     const was = sim.phase, at0 = sim.phaseT; sim.step(input); const ev = sim.events; if (was === 'intro' && sim.phase === 'play') view.skipIntro(at0); if (was !== 'dock' && sim.phase === 'dock') { bench.tab = 'fit'; bench.slot = view.dock.slot = 6; bench.focus = 'launch'; stick = null; thumb = -1; store((best = Math.max(best, sim.score))); }
     view.events(sim, ev); hud.events(sim, ev); boom.handle(ev);
-    let big = 0; for (const e of ev) { if (e.t === 'break' && e.big) big++; if (e.t === 'smash') { stop = Math.max(stop, 3); buzz = Math.max(buzz, 18); } else if (e.t === 'bounce') { stop = Math.max(stop, 7); buzz = 45; } else if (e.t === 'hit') { stop = Math.max(stop, 8); buzz = 70; } else if (e.t === 'bulwark' || e.t === 'queenDie') { stop = Math.max(stop, 6); buzz = 90; } else if (e.t === 'dead') { store((best = Math.max(best, sim.score))); buzz = 200; } }
+    let big = 0; for (const e of ev) { if (e.t === 'break' && e.big) big++; if (e.t === 'smash') { stop = Math.max(stop, 3); buzz = Math.max(buzz, 18); } else if (e.t === 'bounce') { stop = Math.max(stop, 7); buzz = 45; } else if (e.t === 'grind') { if (e.first) stop = Math.max(stop, 3); buzz = Math.max(buzz, 12); } else if (e.t === 'hit') { stop = Math.max(stop, 8); buzz = 70; } else if (e.t === 'bulwark' || e.t === 'queenDie') { stop = Math.max(stop, 6); buzz = 90; } else if (e.t === 'dead') { store((best = Math.max(best, sim.score))); buzz = 200; } }
     if (big > 2) stop = Math.max(stop, 2);
     if (buzz && touch && !o.muted() && navigator.vibrate) { try { navigator.vibrate(buzz); } catch { /* not allowed */ } } buzz = 0;
     if (sim.phase === 'dead' && sim.phaseT > 95) state = 'over';

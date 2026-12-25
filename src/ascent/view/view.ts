@@ -1,6 +1,6 @@
 /** ASCENT's scene. Reads the sim, never writes it. World: the shaft runs along z, up is -z, z = -altitude. */
 import * as THREE from 'three';
-import { Ascent, du, Ev, Mat, N, R, ROWS, Slab } from '../sim';
+import { Ascent, du, Ev, HP, Island, Mat, N, R, ROWS, Slab } from '../sim';
 import { GRAFTS, SLOTS, TUNE as T } from '../tuning';
 import * as G from './geo';
 import { beamMesh, Debris, flameGeo, flameMaterial, Glows, Lanes, markMaterial, Planet, Shield, Sky, Sparks } from './fx';
@@ -24,6 +24,8 @@ const SKIES = [
 const CRATES = [0xd9632a, 0x2f8f8a, 0xe0a81f, 0xa34a36, 0x4d6fa8, 0xb9b4a4].map((c) => new THREE.Color(c));
 
 export interface ViewOpts { touch: boolean; gentle: boolean }
+/** Are the n columns of a bulwark starting at k still all there? */
+const whole = (a: Ascent, I: Island, k: number, n: number): boolean => { for (let j = k; j < k + n; j++) for (let r = 0; r < 3; r++) if (I.row + r >= a.rows[0] && a.at(I.c + j, I.row + r) !== Mat.Bulwark) return false; return true; };
 
 export class View {
   gl: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(80, 1, 0.25, 2600); post: Post;
@@ -64,7 +66,7 @@ export class View {
     const basic = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }), H = this.hull;
     this.P = {
       girder0: add(G.girderGeo(0), H, 700, true), girder1: add(G.girderGeo(1), H, 700, true), plate0: add(G.plateGeo(0), H, 500, true), plate1: add(G.plateGeo(1), H, 500, true), plate2: add(G.plateGeo(2), H, 500, true),
-      window: add(G.windowGeo(), H, 260, true), crate: add(G.crateGeo(), H, 260, true), tank: add(G.tankGeo(), H, 260, true), fill: add(G.fillGeo(), H, 1100, true), block: add(G.blockGeo(), this.iron, 200, true),
+      window: add(G.windowGeo(), H, 260, true), crate: add(G.crateGeo(), H, 260, true), tank: add(G.tankGeo(), H, 260, true), fill: add(G.fillGeo(), H, 1100, true), block: add(G.blockGeo(), this.iron, 420, true),
       bulwark: add(G.bulwarkGeo(), this.iron, 60, true), shoulderL: add(G.shoulderGeo(-1), this.iron, 24, true), shoulderR: add(G.shoulderGeo(1), this.iron, 24, true), engine: add(G.engineGeo(), this.iron, 60), roost: add(G.roostGeo(), G.hullMaterial({ scale: 0.9, rust: 0.8, metal: 0.35, rough: 0.7 }), 40),
       moth: add(G.mothBodyGeo(false), H, 60), wingL: add(G.mothWingGeo(-1, false), H, 60), wingR: add(G.mothWingGeo(1, false), H, 60), luna: add(G.mothBodyGeo(true), H, 16), lunaL: add(G.mothWingGeo(-1, true), H, 16), lunaR: add(G.mothWingGeo(1, true), H, 16),
       flame: add(flameGeo(), flameMaterial(), 140), ray: add(beamGeo(), flameMaterial(true), 40),
@@ -111,7 +113,8 @@ export class View {
       else if (e.t === 'blast') { S.emit(p.x, p.y, p.z, 26, 6 * e.r, 0.6, 0.42, C(0xff8a2e), 2.2); S.emit(p.x, p.y, p.z, 5, 2 * e.r, 0.5, 1.9, C(0xff6a1c), 0.9, { fall: 2 }); this.boom(p, 0xff8a3a, 60); this.trauma = min(1, this.trauma + 0.16); }
       else if (e.t === 'smash') { this.shield.fire(); this.kick = 1 * g; this.punch = 1 * g; this.shock = { v: e.v, r: 0, a: 1.5 + e.charge }; this.trauma = min(1, this.trauma + 0.3); this.boom(p, e.charge > 0.9 ? 0xffb060 : 0x8ff6ff, 70); S.emit(p.x, p.y, p.z, 34, 20, 0.35, 0.22, C(0x9ff8ff), 2.4, { fall: 0 }); }
       else if (e.t === 'smashEnd') S.emit(p.x, p.y, p.z, 26, 11, 0.35, 0.16, C(0x5aa8ff), 1.6, { fall: 3 });
-      else if (e.t === 'bounce') { this.trauma = 1; this.kick = 0.8 * g; this.shock = { v: e.v + 1, r: 0, a: 2.4 }; this.boom(p, 0xffffff, 170); S.emit(p.x, p.y, p.z - 1, 50, 18, 0.5, 0.22, C(0xfff0c8), 2.6); }
+      else if (e.t === 'bounce') { this.trauma = 1; this.kick = 0.8 * g; this.shock = { v: e.v + 1, r: 0, a: 2.4 }; this.boom(p, 0xffd9a0, 95); S.emit(p.x, p.y, p.z - 1, 50, 18, 0.5, 0.22, C(0xfff0c8), 2.6); }
+      else if (e.t === 'grind') { this.trauma = min(1, max(this.trauma, e.first ? 0.7 : 0.4)); if (e.first) { this.kick = max(this.kick, 0.5 * g); this.boom(p, 0xffc070, 90); } S.emit(p.x, p.y, p.z - 1.4, e.first ? 30 : 7, 15, 0.4, 0.2, C(0xffb04a), 2.2, { fall: 12 }); }
       else if (e.t === 'eat') S.emit(p.x, p.y, p.z, 5, 9, 0.3, 0.24, C(0xff7ad0), 2.2, { fall: 0 });
       else if (e.t === 'wake') S.emit(p.x, p.y, p.z, 7, 4, 0.6, 0.16, C(0xffd59a), 1.5, { fall: 2 });
       else if (e.t === 'mothDie') { D.emit(p.x, p.y, p.z, e.luna ? 14 : 7, 9, 0.4, C(e.luna ? 0x9fc9b4 : 0x8a7864), 0.7); S.emit(p.x, p.y, p.z, e.luna ? 50 : 24, 12, 0.5, 0.3, C(e.luna ? 0x9dffc4 : 0xffa84a), 2.2); this.boom(p, e.luna ? 0x9dffc4 : 0xffa84a, 50); this.trauma = min(1, this.trauma + 0.1); }
@@ -266,6 +269,11 @@ export class View {
       const i = (r & (ROWS - 1)) * N + c, m = a.mat[i]; if (!m || m === Mat.Bulwark) continue;
       const full = [0, 2, 5, 3, 4, 2][m], k = a.hp[i] / full; this.cell(m, ang(c + 0.5), -(r + 0.5), a.hgt[i], hash(c, r), 0.62 + 0.38 * k, this.hot.get(i) ?? 0);
     }
+    // A bulwark somebody has cut into: the plates that are left, one by one, glowing where they have been chewed.
+    for (const I of a.islands) for (let k = 0; k < I.w; k += 2) if (!whole(a, I, k, 2)) for (let j = k; j < k + 2; j++) for (let r = I.row; r < I.row + 3; r++) {
+      if (a.at(I.c + j, r) !== Mat.Bulwark) continue;
+      const i = a.idx(I.c + j, r), q = 1 - a.hp[i] / HP[Mat.Bulwark], h = q * 1.5; this.P.block.wall(ang(I.c + j + 0.5), 0.95, -(r + 0.5), 0.96, 2.1, 0.98, 1 + h * 1.6, 1 + h * 0.35, 1 - q * 0.6);
+    }
     for (const b of a.slabs) this.slab(b);
     for (const p of this.still) p.end();
   }
@@ -294,9 +302,15 @@ export class View {
     const P = this.P;
     for (const I of a.islands) {
       const live = I.engines.filter((e) => e.hp > 0).length / max(1, I.engines.length), sag = (1 - live) * 0.08 * sin(t * 23 + I.id);
-      for (let k = 0; k < I.w; k += 2) P.bulwark.wall(ang(I.c + k + 1 + sag), 0, -(I.row + 1.5) + ((k >> 1) % 2) * 0.03, 0.9, 1, 1);
-      P.shoulderL.wall(ang(I.c - 0.08 + sag), 0, -(I.row + 1.5), 1, 1, 1); P.shoulderR.wall(ang(I.c + I.w + 0.08 + sag), 0, -(I.row + 1.5), 1, 1, 1);
+      for (let k = 0; k < I.w; k += 2) {
+        if (!whole(a, I, k, 2)) continue;
+        // Worn plate runs hot: you can see your guns getting somewhere.
+        let q = 1; for (let j = 0; j < 6; j++) q = min(q, a.hp[a.idx(I.c + k + (j & 1), I.row + (j >> 1))] / HP[Mat.Bulwark]); q = 1 - q;
+        P.bulwark.wall(ang(I.c + k + 1 + sag), 0, -(I.row + 1.5) + ((k >> 1) % 2) * 0.03, 0.9, 1, 1, 1 + q * 1.7, 1 + q * 0.25, 1 - q * 0.6);
+      }
+      if (whole(a, I, 0, 1)) P.shoulderL.wall(ang(I.c - 0.08 + sag), 0, -(I.row + 1.5), 1, 1, 1); if (whole(a, I, I.w - 1, 1)) P.shoulderR.wall(ang(I.c + I.w + 0.08 + sag), 0, -(I.row + 1.5), 1, 1, 1);
       for (const e of I.engines) {
+        if (e.hp <= 0 && !a.at(e.u, I.row) && !a.at(e.u - 1, I.row)) continue;
         const k = e.hp / e.max, A = ang(e.u), z = -I.row + 0.34, up = e.hp > 0;
         const past = clamp((I.row - a.v + 0.5) / 6, 0.1, 1), f = up ? (k < 0.5 ? 0.6 + 0.4 * Math.sign(sin(t * 34 + e.u)) : 1) * past : 0.0, hit = e.hurt > 0 ? 1.6 : 0;
         const q = 0.35 + 0.65 * past; P.engine.wall(A, 0.72, z, 1, 1, 1, up ? q + hit : 0.16, up ? q + hit : 0.14, up ? q + hit : 0.13);
