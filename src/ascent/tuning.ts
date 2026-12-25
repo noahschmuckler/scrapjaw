@@ -1,6 +1,11 @@
 /** Every number worth turning in ASCENT. Distances are cells, speeds are cells per second, times are frames at 60 Hz. */
 export const TUNE = {
-  ship: { hull: 3, iframes: 80, accel: 88, drag: 6.5, yMax: 13, hw: 0.62, hl: 0.75, hitR: 0.72 },
+  ship: {
+    hull: 3, iframes: 80, accel: 88, drag: 6.5, yMax: 13, hw: 0.62, hl: 0.75, hitR: 0.72,
+    /** Nose against a bulwark: how hard the ship slides toward its nearer edge, and the pull of the stick in choosing which. */
+    slip: 105, slipBias: 2.5,
+  },
+  money: { start: 160, scrap: 1, retry: 110 },
   climb: { base: 5.4, perRound: 0.35, max: 8 },
   gun: { every: 7, dmg: 1, speed: 58 },
   smash: {
@@ -21,7 +26,7 @@ export const TUNE = {
   queen: { every: 3, hp: 460, perRound: 170, smash: 16 },
   fall: { gravity: 15, max: 21, start: 8, every: 230, perRound: 14 },
   pickup: { reach: 4.2, fall: 2.4, mend: 14, crateGraft: 0.05 },
-  round: { length: 285, perRound: 25, quiet: 26, ahead: 92, intro: 400, outro: 130 },
+  round: { length: 285, perRound: 25, quiet: 26, ahead: 92, exit: 300, intro: 640, outro: 130 },
 };
 
 export type SlotKind = 'nose' | 'wing' | 'flank' | 'aft';

@@ -38,6 +38,20 @@ export class Boom {
   }
   stop(): void { try { this.hum?.osc.forEach((o) => o.stop()); this.hum?.gain.disconnect(); this.wind?.src.stop(); this.wind?.gain.disconnect(); } catch { /* already stopped */ } this.hum = this.wind = null; }
 
+  /** The yard's own noise: hammers near and far, an arc welder catching, a furnace swallowing. */
+  yard(dt: number): void {
+    if (Math.random() < dt * 2.6) { const g = this.ok('ham', 0.12); if (g) { const f = 900 + Math.random() * 1500, v = 0.004 + Math.random() * 0.012; this.tone(g, 'triangle', f, f * 0.97, 0.22, v); this.tone(g, 'sine', f * 2.7, f * 2.6, 0.12, v * 0.6); } }
+    if (Math.random() < dt * 0.9) { const g = this.ok('arc', 0.4); if (g) for (let k = 0; k < 7; k++) this.hiss(g, 'highpass', 4200, 6000, 0.03 + Math.random() * 0.04, 0.012, 1, k * 0.05 + Math.random() * 0.03); }
+    if (Math.random() < dt * 0.22) { const g = this.ok('gulp', 2.5); if (g) { this.hiss(g, 'lowpass', 420, 70, 1.5, 0.09); this.tone(g, 'sawtooth', 48, 34, 1.3, 0.035); } }
+  }
+  ui(k: 'tick' | 'buy' | 'no' | 'launch'): void {
+    const g = this.ok('ui' + k, 0.03); if (!g) return;
+    if (k === 'tick') this.tone(g, 'square', 620, 540, 0.035, 0.03);
+    else if (k === 'no') { this.tone(g, 'square', 150, 110, 0.14, 0.07); this.tone(g, 'square', 120, 90, 0.16, 0.06, 0.1); }
+    else if (k === 'buy') { this.hiss(g, 'highpass', 3000, 7000, 0.3, 0.09); this.tone(g, 'triangle', 1700, 1640, 0.4, 0.06, 0.05); this.tone(g, 'sine', 130, 60, 0.2, 0.25); [440, 660, 880].forEach((f, i) => this.tone(g, 'triangle', f, f, 0.12, 0.05, 0.14 + i * 0.05)); }
+    else { this.tone(g, 'sine', 90, 40, 0.5, 0.3); this.hiss(g, 'bandpass', 260, 1900, 1.8, 0.2); this.tone(g, 'sawtooth', 50, 95, 2.2, 0.11); }
+  }
+
   handle(list: Ev[]): void {
     for (const e of list) {
       let g: Graph | null;
@@ -68,8 +82,9 @@ export class Boom {
         case 'rampageReady': if ((g = this.ok('rr', 0.2))) [523, 659, 784, 1047].forEach((f, k) => this.tone(g!, 'square', f, f, 0.12, 0.05, k * 0.07)); break;
         case 'rampage': if ((g = this.ok('ra', 0.2))) { this.tone(g, 'sawtooth', 70, 900, 0.5, 0.22); this.tone(g, 'sine', 160, 30, 0.8, 0.5); this.hiss(g, 'highpass', 900, 7000, 0.5, 0.2); } break;
         case 'rampageEnd': if ((g = this.ok('re', 0.2))) this.tone(g, 'sawtooth', 700, 60, 0.5, 0.1); break;
-        case 'round': if ((g = this.ok('rnd', 0.5))) { this.tone(g, 'sawtooth', 44, 66, 3.2, 0.14); this.tone(g, 'sine', 55, 110, 3.4, 0.24); this.hiss(g, 'lowpass', 200, 1300, 3, 0.16); } break;
+        case 'launch': if ((g = this.ok('rnd', 0.5))) { this.tone(g, 'sawtooth', 44, 66, 3.2, 0.14); this.tone(g, 'sine', 55, 110, 3.4, 0.24); this.hiss(g, 'lowpass', 200, 1300, 3, 0.16); } break;
         case 'go': if ((g = this.ok('go', 0.5))) { [262, 392, 523].forEach((f) => this.tone(g!, 'sawtooth', f, f * 1.01, 0.6, 0.05)); this.hiss(g, 'bandpass', 300, 3500, 0.6, 0.2); } break;
+        case 'quota': if ((g = this.ok('quo', 0.5))) [659, 880, 1319].forEach((f, k) => this.tone(g!, 'triangle', f, f, 0.18, 0.07, k * 0.07)); break;
         case 'gate': if ((g = this.ok('gate', 0.5))) { [392, 494, 587, 784, 988].forEach((f, k) => this.tone(g!, 'triangle', f, f, 0.7, 0.09, k * 0.08)); this.hiss(g, 'bandpass', 400, 6000, 1.6, 0.2); } break;
         case 'dead': if ((g = this.ok('dead', 0.5))) { this.tone(g, 'sine', 110, 20, 2.2, 0.6); this.hiss(g, 'lowpass', 3000, 40, 2, 0.5); this.tone(g, 'sawtooth', 330, 30, 1.8, 0.16); } break;
         case 'queen': case 'queenRoar': if ((g = this.ok('qr', 0.5))) { this.tone(g, 'sawtooth', 62, 118, 1.1, 0.24); this.tone(g, 'square', 63.5, 90, 1.2, 0.12); this.hiss(g, 'bandpass', 500, 1500, 0.9, 0.2, 3); } break;

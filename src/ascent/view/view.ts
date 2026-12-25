@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { Ascent, du, Ev, Mat, N, R, ROWS, Slab } from '../sim';
 import { GRAFTS, SLOTS, TUNE as T } from '../tuning';
 import * as G from './geo';
-import { beamMesh, Debris, flameGeo, flameMaterial, Glows, Lanes, Planet, Shield, Sky, Sparks } from './fx';
+import { beamMesh, Debris, flameGeo, flameMaterial, Glows, Lanes, markMaterial, Planet, Shield, Sky, Sparks } from './fx';
+import { Dock } from './dock';
+import { Pool } from './pool';
 import { Post } from './post';
 
 const { sin, cos, min, max, abs, exp, PI } = Math;
@@ -21,39 +23,15 @@ const SKIES = [
 ];
 const CRATES = [0xd9632a, 0x2f8f8a, 0xe0a81f, 0xa34a36, 0x4d6fa8, 0xb9b4a4].map((c) => new THREE.Color(c));
 
-/** An instanced model that is refilled from scratch whenever it changes. */
-class Pool {
-  mesh: THREE.InstancedMesh; n = 0;
-  private m: Float32Array; private c: Float32Array;
-  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, readonly cap: number, shadow = false) {
-    this.mesh = new THREE.InstancedMesh(geo, mat, cap); this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = shadow; this.mesh.count = 0;
-    this.m = this.mesh.instanceMatrix.array as Float32Array; this.c = this.mesh.instanceColor!.array as Float32Array;
-  }
-  /** Stand it on the shaft wall at angle a, h in from the wall, at world z. */
-  wall(a: number, h: number, z: number, sx: number, sy: number, sz: number, r = 1, g = 1, b = 1): void {
-    if (this.n >= this.cap) return;
-    const i = this.n * 16, s = sin(a), c = cos(a), m = this.m;
-    m[i] = c * sx; m[i + 1] = s * sx; m[i + 2] = 0; m[i + 3] = 0; m[i + 4] = -s * sy; m[i + 5] = c * sy; m[i + 6] = 0; m[i + 7] = 0; m[i + 8] = 0; m[i + 9] = 0; m[i + 10] = sz; m[i + 11] = 0; m[i + 12] = (R - h) * s; m[i + 13] = -(R - h) * c; m[i + 14] = z; m[i + 15] = 1;
-    this.tint(r, g, b);
-  }
-  put(x: THREE.Matrix4, r = 1, g = 1, b = 1): void { if (this.n >= this.cap) return; x.toArray(this.m, this.n * 16); this.tint(r, g, b); }
-  private tint(r: number, g: number, b: number): void { const i = this.n * 3; this.c[i] = r; this.c[i + 1] = g; this.c[i + 2] = b; this.n++; }
-  begin(): void { this.n = 0; }
-  end(): void {
-    this.mesh.count = this.n; this.mesh.visible = this.n > 0;
-    const a = this.mesh.instanceMatrix, c = this.mesh.instanceColor!;
-    a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 16); a.needsUpdate = true; c.clearUpdateRanges(); c.addUpdateRange(0, this.n * 3); c.needsUpdate = true;
-  }
-}
-
 export interface ViewOpts { touch: boolean; gentle: boolean }
 
 export class View {
   gl: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(80, 1, 0.25, 2600); post: Post;
   /** 0 lean, 1 standard, 2 everything. */
   tier: number;
+  /** The hangar. Shares the ship, the camera and the lens with the shaft. */
+  dock = new Dock();
+  cut = G.CUT;
   shield = new Shield(); lanes = new Lanes(); sky = new Sky(); planet = new Planet(420); sparks = new Sparks(); debris = new Debris(); glows = new Glows();
   trauma = 0;
   private w = 1; private h = 1;
@@ -65,11 +43,11 @@ export class View {
   /** Standing wreckage keeps its instances until the grid changes; the rest is refilled every frame. */
   private still: Pool[]; private live: Pool[];
   private ship = new THREE.Group(); private body: THREE.Mesh; private mounts: THREE.Mesh[] = []; private graftGeos: Record<string, THREE.BufferGeometry> = {}; private loose: THREE.Mesh[] = [];
-  private hulks: THREE.Mesh[] = []; private far: THREE.Mesh[] = []; private hoops: THREE.Mesh[] = []; private gate: THREE.Mesh; private hulkGeos: THREE.BufferGeometry[]; private hoopGeos: THREE.BufferGeometry[];
+  private hulks: THREE.Mesh[] = []; private far: THREE.Mesh[] = []; private gate: THREE.Mesh; private hulkGeos: THREE.BufferGeometry[];
   private queen = new THREE.Group(); private qWings: THREE.Mesh[] = [];
   private stamp = -1; private hot = new Map<number, number>(); private roosts = new Map<number, { u: number; v: number; a: number }>();
   private roll = 0; private camY = 0; private kick = 0; private punch = 0; private shock = { v: 0, r: 99, a: 0 }; private bank = 0; private pitch = 0; private hurt = 0; private white = 1; private dark = 0; private spinT = 0; private deadT = 0;
-  private flashA = 0; private tint = new THREE.Color(); private sk = SKIES[0]; private round = -1;
+  private flashA = 0; private tint = new THREE.Color(); private sk = SKIES[0]; private flight = -1;
   private tmp = new THREE.Object3D(); private mb = new THREE.Matrix4(); private m1 = new THREE.Matrix4(); private m2 = new THREE.Matrix4(); private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private look = new THREE.Vector3();
   /** Where the ship is on screen, 0..1, for the HUD's cooldown arc. */
   at = { x: 0.5, y: 0.7, r: 0.1 };
@@ -90,18 +68,18 @@ export class View {
       bulwark: add(G.bulwarkGeo(), this.iron, 60, true), shoulderL: add(G.shoulderGeo(-1), this.iron, 24, true), shoulderR: add(G.shoulderGeo(1), this.iron, 24, true), engine: add(G.engineGeo(), this.iron, 60), roost: add(G.roostGeo(), G.hullMaterial({ scale: 0.9, rust: 0.8, metal: 0.35, rough: 0.7 }), 40),
       moth: add(G.mothBodyGeo(false), H, 60), wingL: add(G.mothWingGeo(-1, false), H, 60), wingR: add(G.mothWingGeo(1, false), H, 60), luna: add(G.mothBodyGeo(true), H, 16), lunaL: add(G.mothWingGeo(-1, true), H, 16), lunaR: add(G.mothWingGeo(1, true), H, 16),
       flame: add(flameGeo(), flameMaterial(), 140), ray: add(beamGeo(), flameMaterial(true), 40),
-      bolt: add(new THREE.BoxGeometry(1, 1, 1), basic, 260), orb: add(new THREE.IcosahedronGeometry(0.27, 1), basic, 270), scrap: add(scrapGeo(), H, 100), cell: add(new THREE.OctahedronGeometry(0.2, 0), basic, 100),
+      bolt: add(new THREE.BoxGeometry(1, 1, 1), basic, 260), scrap: add(scrapGeo(), H, 100), cell: add(cellGeo(), H, 100), shot: add(new THREE.PlaneGeometry(1, 1), markMaterial(true), 270), mark: add(new THREE.PlaneGeometry(1, 1), markMaterial(false), 110),
     };
+    this.P.mark.mesh.renderOrder = 7; this.P.shot.mesh.renderOrder = 8;
     const K = this.P; this.still = [K.girder0, K.girder1, K.plate0, K.plate1, K.plate2, K.window, K.crate, K.tank, K.fill, K.block]; this.live = Object.values(K).filter((p) => !this.still.includes(p));
-    this.body = new THREE.Mesh(G.shipGeo(), G.hullMaterial({ scale: 2.6, rust: 0.18, metal: 0.5, rough: 0.42 })); this.ship.add(this.body); S.add(this.ship);
+    this.body = new THREE.Mesh(G.shipGeo(), G.hullMaterial({ whole: true, scale: 2.6, rust: 0.18, metal: 0.5, rough: 0.42 })); this.ship.add(this.body); S.add(this.ship);
     for (const id of Object.keys(GRAFTS)) this.graftGeos[id] = G.graftGeo(id);
-    const gm = G.hullMaterial({ scale: 3, rust: 0.2, metal: 0.55, rough: 0.4 });
+    const gm = G.hullMaterial({ whole: true, scale: 3, rust: 0.2, metal: 0.55, rough: 0.4 });
     SLOTS.forEach(() => { const m = new THREE.Mesh(this.graftGeos.vulcan, gm); m.visible = false; this.mounts.push(m); this.ship.add(m); });
     for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(this.graftGeos.vulcan, gm); m.visible = false; this.loose.push(m); S.add(m); }
-    this.hulkGeos = [0, 1, 2, 3, 4, 5].map((k) => G.hulkGeo(k)); this.hoopGeos = [0, 1, 2].map((k) => G.hoopGeo(k, R + 1.1));
+    this.dead.color.setHex(0x8b93a6); this.hulkGeos = [0, 1, 2, 3, 4, 5].map((k) => G.hulkGeo(k));
     for (let k = 0; k < 11; k++) { const m = new THREE.Mesh(this.hulkGeos[k % 6], this.dead); this.hulks.push(m); S.add(m); }
     for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(this.hulkGeos[(k * 5 + 1) % 6], this.dead); this.far.push(m); S.add(m); }
-    for (let k = 0; k < 4; k++) { const m = new THREE.Mesh(this.hoopGeos[k % 3], this.dead); this.hoops.push(m); S.add(m); }
     this.gate = new THREE.Mesh(G.gateGeo(R), this.iron); S.add(this.gate);
     const qm = G.hullMaterial({ scale: 0.8, rust: 0.4, metal: 0.4, rough: 0.55 }); this.queen.add(new THREE.Mesh(G.queenGeo(), qm));
     for (const s of [-1, 1]) { const w = new THREE.Mesh(G.mothWingGeo(s, false), qm); w.scale.setScalar(3.1); w.position.set(s * 0.9, 0.4, 0); this.qWings.push(w); this.queen.add(w); }
@@ -111,8 +89,8 @@ export class View {
   }
 
   resize(w: number, h: number): void { this.w = w; this.h = h; const r = [1, 1.4, 2][this.tier], ratio = min(window.devicePixelRatio || 1, r); this.gl.setPixelRatio(ratio); this.gl.setSize(w, h, false); this.post.resize(w, h, ratio, true); this.cam.aspect = w / h; }
-  applyTier(): void { const sh = this.tier >= 2; this.gl.shadowMap.enabled = sh; this.spots[0].castShadow = sh; this.scene.traverse((x) => { const m = (x as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); this.resize(this.w, this.h); }
-  dispose(): void { this.scene.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); this.gl.dispose(); this.gl.forceContextLoss(); }
+  applyTier(): void { const sh = this.tier >= 2; this.gl.shadowMap.enabled = sh; this.spots[0].castShadow = sh; for (const S of [this.scene, this.dock.scene]) S.traverse((x) => { const m = (x as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); this.resize(this.w, this.h); }
+  dispose(): void { for (const S of [this.scene, this.dock.scene]) S.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); this.gl.dispose(); this.gl.forceContextLoss(); }
 
   /** World position of (lane, altitude, height in from the wall). */
   pos(u: number, v: number, h: number, out = this.v1): THREE.Vector3 { const a = ang(u); return out.set((R - h) * sin(a), -(R - h) * cos(a), -v); }
@@ -159,8 +137,10 @@ export class View {
   /** t: seconds since boot. dt: seconds since the last drawn frame. */
   render(a: Ascent, t: number, dt: number): void {
     G.CLOCK.value = t % 1000;
-    if (a.round !== this.round) this.newRound(a);
-    const s = a.ship, intro = a.phase === 'intro' ? a.phaseT : a.phase === 'play' && this.introLeft > 0 ? this.introLeft : -1, v = a.v;
+    if (a.phase === 'dock' || (a.phase === 'intro' && a.phaseT < T.round.exit)) return this.renderDock(a, t, dt);
+    if (this.docked) { this.docked = false; this.cam.clearViewOffset(); this.scene.add(this.ship); this.post.pass.scene = this.scene; }
+    if (a.flight !== this.flight) this.newRound(a);
+    const s = a.ship, intro = a.phase === 'intro' ? a.phaseT - T.round.exit + 60 : a.phase === 'play' && this.introLeft > 0 ? this.introLeft : -1, v = a.v;
     this.kick = max(0, this.kick - dt * 4.4); this.punch = max(0, this.punch - dt * 3.6); this.trauma = max(0, this.trauma - dt * 1.7); this.hurt = max(0, this.hurt - dt * 1.6); this.flashA *= exp(-dt * 9);
     this.shock.r += dt * 34; this.shock.a *= exp(-dt * 4); this.lanes.shock(this.shock.v, this.shock.r, this.shock.a);
     this.flash.intensity = this.flashA; this.glows.begin(this.h * this.gl.getPixelRatio() / (2 * Math.tan((this.cam.fov * PI) / 360)), 1.6 * this.gl.getPixelRatio(), this.fog.density);
@@ -185,17 +165,28 @@ export class View {
   }
   private hangT = 0; private c1 = new THREE.Color(); private introLeft = -1;
   /** The opening was cut short: finish the camera's swing quickly instead of jumping. */
-  skipIntro(from: number): void { this.introLeft = max(from, 215); }
+  skipIntro(from: number): void { this.introLeft = max(from - T.round.exit + 60, 215); }
 
-  forget(): void { this.round = -1; }
+  private docked = false;
+  private renderDock(a: Ascent, t: number, dt: number): void {
+    if (!this.docked) { this.docked = true; this.dock.scene.add(this.ship); this.post.pass.scene = this.dock.scene; this.dock.arrive(); this.white = 1; this.trauma = this.kick = this.hurt = this.dark = this.spinT = 0; }
+    const out = a.phase === 'intro' ? a.phaseT : -1, P = this.post, px = this.gl.getPixelRatio(); this.dress(a, t);
+    this.dock.update(a, this.ship, this.cam, t, dt, out, { w: this.w, h: this.h, k: 1, px });
+    this.white = max(0, this.white - dt * 1.6); P.kick = P.dark = P.hurt = 0; P.white = max(this.white, smooth(T.round.exit - 16, T.round.exit - 1, out));
+    if (!this.quiet) P.render(t, 0.2);
+  }
+  /** Something was bolted on in the yard. */
+  worked(): void { this.dock.worked(this.ship); }
+
+  forget(): void { this.flight = -1; this.docked = false; }
   private quiet = false;
   /** Everything render() does except draw: for stepping without a screen. */
   idle(a: Ascent, t: number, dt: number): void { this.quiet = true; this.render(a, t, dt); this.quiet = false; }
 
   private newRound(a: Ascent): void {
-    this.round = a.round; this.sk = SKIES[(a.round - 1) % SKIES.length]; const u = this.sky.m.uniforms;
+    this.flight = a.flight; this.sk = SKIES[(a.round - 1) % SKIES.length]; const u = this.sky.m.uniforms;
     u.a.value.setHex(this.sk.a); u.b.value.setHex(this.sk.b); u.f.value.setHex(this.sk.fog); this.fog.color.setHex(this.sk.fog).multiplyScalar(0.55);
-    this.stamp = -1; this.roosts.clear(); this.hot.clear(); this.debris.list = []; this.sparks.list = []; this.roll = ang(a.ship.u); this.camY = a.ship.y; this.white = 1; this.introLeft = -1; this.deadT = 0;
+    this.stamp = -1; this.roosts.clear(); this.hot.clear(); this.debris.list = []; this.sparks.list = []; this.roll = ang(a.ship.u); this.camY = a.ship.y; this.white = 1; if (a.phase !== 'play') this.introLeft = -1; this.deadT = 0; this.shield.shut = 0;
     this.gate.position.set(0, 0, -a.length); this.planet.turn(a.round * 1.7);
   }
 
@@ -229,7 +220,7 @@ export class View {
     this.sky.mesh.position.copy(c.position);
     // The planet falls behind as you climb, and starts further off every round.
     const alt = 95 + a.round * 45 + a.progress * 90; this.planet.group.position.set(-250, 120, -v + 420 + alt); this.planet.group.visible = this.look.z > c.position.z - 14;
-    const q = this.pos(s.u, v, 1.05, this.v1), dist = q.distanceTo(c.position), w = this.v2.copy(q).applyMatrix4(c.matrixWorldInverse); G.CUT.value.set(w.x, w.y, w.z, a.phase === 'play' && intro < 0 ? 1.9 : 0); q.project(c); this.at.x = q.x * 0.5 + 0.5; this.at.y = 0.5 - q.y * 0.5; this.at.r = s.shieldR / dist / (2 * Math.tan((c.fov * PI) / 360));
+    const q = this.pos(s.u, v, 1.05, this.v1), dist = q.distanceTo(c.position), w = this.v2.copy(q).applyMatrix4(c.matrixWorldInverse); G.CUT.value.set(w.x, w.y, w.z, a.phase === 'play' && intro < 0 ? 1.9 : 0); q.project(c); this.at.x = q.x * 0.5 + 0.5; this.at.y = 0.5 - q.y * 0.5; this.at.r = (a.rampage > 0 && !s.shield ? T.smash.radius + 0.5 : s.shieldR) / dist / (2 * Math.tan((c.fov * PI) / 360));
   }
 
   // ------------------------------------------------------------------ the ship and its shield
@@ -241,25 +232,29 @@ export class View {
     this.pos(s.u, v, 1.05 + hover, S.position); S.rotation.set(0, 0, 0); S.rotateZ(A); S.rotateX(this.pitch); S.rotateZ(this.bank + (s.dashU >= 0 ? -1 : 1) * this.spinT);
     if (s.charge > 0) S.position.add(this.v2.set(sin(t * 91), cos(t * 77), sin(t * 67)).multiplyScalar(0.045 * s.charge));
     S.scale.setScalar(0.92); S.visible = !s.dead && !(s.iframes > 0 && a.phase === 'play' && !a.shielded && s.iframes % 8 < 2);
+    this.dress(a, t);
+    // Burners.
+    const thrust = a.phase === 'intro' || a.phase === 'gate' ? 1.9 : 0.75 + max(0, s.vy) * 0.09 + (s.dash ? 1.8 : 0) + (a.rampage ? 0.8 : 0);
+    S.updateMatrixWorld(); if (S.visible && this.shield.shut < 0.6) for (const [x, y, z, w] of [[-0.42, 0.1, 1.12, 0.34], [0.42, 0.1, 1.12, 0.34], [0, 0.02, 0.98, 0.42]]) {
+      const l = thrust * w * (4 + Math.random()); this.m1.makeScale(w, w, l); this.m1.setPosition(x, y, z); this.P.flame.put(this.m2.multiplyMatrices(S.matrixWorld, this.m1), a.rampage ? 1.6 : s.dash ? 0.2 : 1.3, a.rampage ? 1.0 : s.dash ? 0.6 : 0.62, a.rampage ? 0.3 : s.dash ? 0.75 : 0.18);
+    }
+    // The shield is centred on the ship and points where the Smash is going.
+    const on = a.shielded && a.phase === 'play', r = s.shield > 0 ? s.shieldR : T.smash.radius + 0.5, l = Math.hypot(s.dashU, s.dashV) || 1;
+    this.shield.group.position.copy(S.position); const c = this.v2.set((cos(A) * s.dashU) / l, (sin(A) * s.dashU) / l, -s.dashV / l); if (!s.shield) c.set(0, 0, -1);
+    if (on) this.lastR = r; this.shield.update({ on, r: s.charge > 0 && !on ? 1.9 : this.lastR, power: s.shield > 0 ? s.power : 0, gold: a.rampage > 0, charge: s.dead ? 0 : s.charge, up: this.v1.set(-sin(A), cos(A), 0), dir: c, dt, ends: a.rampage > 0 && s.shield <= 0 ? a.rampage : 999, cam: this.cam.quaternion });
+    if (this.shield.shut > 0.8) S.visible = false;
+    this.glow.position.copy(S.position).multiplyScalar(1); this.glow.position.x *= 0.72; this.glow.position.y *= 0.72;
+    this.glow.color.setHex(a.rampage ? 0xffc040 : s.shield > 0 ? (s.power > 0.8 ? 0xff9a50 : 0x66f0ff) : s.charge > 0 ? 0xff9a40 : 0x8fc8ff); this.glow.intensity = on ? 14 : 7 + s.charge * 24;
+  }
+  private lastR = 2.1;
+  /** Hang the grafts on their hardpoints. */
+  private dress(a: Ascent, t: number): void {
     a.grafts.forEach((g, k) => {
       const m = this.mounts[k]; m.visible = !!g; if (!g) return;
       m.geometry = this.graftGeos[g.id]; const o = SLOTS[k]; m.position.set(o.x, 0.12, -o.y); m.scale.setScalar(0.95 + g.level * 0.16); m.rotation.set(0, g.id === 'saw' ? t * 26 : 0, 0);
       if (g.hp === 1 && Math.random() < 0.12) { const p = m.getWorldPosition(this.v2); this.sparks.emit(p.x, p.y, p.z, 1, 3, 0.3, 0.14, this.c1.setHex(0xffb24d), 1.6); }
     });
-    // Burners.
-    const thrust = a.phase === 'intro' || a.phase === 'gate' ? 1.9 : 0.75 + max(0, s.vy) * 0.09 + (s.dash ? 1.8 : 0) + (a.rampage ? 0.8 : 0);
-    S.updateMatrixWorld(); if (S.visible) for (const [x, y, z, w] of [[-0.42, 0.1, 1.12, 0.34], [0.42, 0.1, 1.12, 0.34], [0, 0.02, 0.98, 0.42]]) {
-      const l = thrust * w * (4 + Math.random()); this.m1.makeScale(w, w, l); this.m1.setPosition(x, y, z); this.P.flame.put(this.m2.multiplyMatrices(S.matrixWorld, this.m1), a.rampage ? 1.6 : s.dash ? 0.2 : 1.3, a.rampage ? 1.0 : s.dash ? 0.6 : 0.62, a.rampage ? 0.3 : s.dash ? 0.75 : 0.18);
-    }
-    // The shield is centred on the ship and points where the Smash is going.
-    const on = a.shielded && a.phase === 'play', r = s.shield > 0 ? s.shieldR : T.smash.radius + 0.5, l = Math.hypot(s.dashU, s.dashV) || 1;
-    this.shield.group.position.copy(S.position); const c = this.v2.set((cos(A) * s.dashU) / l, (sin(A) * s.dashU) / l, -s.dashV / l); if (a.rampage && !s.shield) c.set(0, 0, -1);
-    this.shield.group.rotation.set(0, 0, 0); this.shield.update(on, on ? r : this.lastR, s.shield > 0 ? s.power : 0, a.rampage > 0, s.dead ? 0 : s.charge, c, dt, a.rampage > 0 && s.shield <= 0 ? a.rampage : 999); if (on) this.lastR = r;
-    this.shield.group.children[2].quaternion.copy(this.cam.quaternion); this.shield.group.children[3].quaternion.copy(this.cam.quaternion);
-    this.glow.position.copy(S.position).multiplyScalar(1); this.glow.position.x *= 0.72; this.glow.position.y *= 0.72;
-    this.glow.color.setHex(a.rampage ? 0xffc040 : s.shield > 0 ? (s.power > 0.8 ? 0xff9a50 : 0x66f0ff) : s.charge > 0 ? 0xff9a40 : 0x8fc8ff); this.glow.intensity = on ? 26 : 7 + s.charge * 24;
   }
-  private lastR = 2.1;
 
   // ------------------------------------------------------------------ wreckage
 
@@ -309,8 +304,8 @@ export class View {
         const q = 0.35 + 0.65 * past; P.engine.wall(A, 0.72, z, 1, 1, 1, up ? q + hit : 0.16, up ? q + hit : 0.14, up ? q + hit : 0.13);
         const p = this.pos(e.u, I.row - 0.9, 0.72, this.v2);
         if (up) {
-          const heat = 1 - k; P.flame.wall(A, 0.72, z + 0.35, 1.45, 1.45, (2.3 + sin(t * 19 + e.u) * 0.18) * f + 0.2, mix(0.12, 1.5, heat) * f, mix(0.8, 0.45, heat) * f, mix(1.1, 0.1, heat) * f);
-          this.glows.add(p.x, p.y, p.z, 2.6 * f + hit, mix(0.03, 0.4, heat), mix(0.17, 0.1, heat), mix(0.25, 0.02, heat));
+          const heat = 1 - k; P.flame.wall(A, 0.72, z + 0.35, 1.45, 1.45, (2.3 + sin(t * 19 + e.u) * 0.18) * f + 0.2, mix(0.06, 1.0, heat) * f, mix(0.42, 0.3, heat) * f, mix(0.58, 0.06, heat) * f);
+          this.glows.add(p.x, p.y, p.z, 2.6 * f + hit, mix(0.015, 0.25, heat), mix(0.08, 0.06, heat), mix(0.12, 0.01, heat));
           if (Math.random() < 0.05 + heat * 0.25) this.sparks.emit(p.x, p.y, p.z, 1, 2, 0.5, 0.13, this.c1.setHex(k < 0.6 ? 0xffa24a : 0x7ff2ff), 1.4, { fall: 22 });
         } else if (Math.random() < 0.3) this.sparks.emit(p.x, p.y, p.z, 1, 2.5, 0.6, 0.18, this.c1.setHex(0xff7a2a), 1.6);
       }
@@ -360,8 +355,10 @@ export class View {
     for (const b of a.orbs) {
       // Once a shot is past the ship it cannot hit: it dies down instead of flaring in the lens.
       const live = clamp(1 - (a.v - b.v - 1) / 2.2); if (live <= 0) continue;
-      const p = this.pos(b.u, b.v, b.h), k = (1 + 0.16 * sin(t * 22 + b.u)) * live, near = clamp(1 - Math.hypot(du(b.u, a.ship.u), b.v - a.v) / 9);
-      o.position.copy(p); o.rotation.set(t * 5, t * 4, 0); o.scale.setScalar(k * (1 + near * 0.25)); o.updateMatrix(); P.orb.put(o.matrix, 3.6, 1.6, 2.6); this.glows.add(p.x, p.y, p.z, 1.75 * k, (1.5 + near) * live, 0.12 * live, 0.62 * live);
+      const p = this.pos(b.u, b.v, b.h), near = clamp(1 - Math.hypot(du(b.u, a.ship.u), b.v - a.v) / 9);
+      o.position.copy(p); o.rotation.set(0, 0, 0); o.scale.setScalar(1.15 + near * 0.35); o.updateMatrix(); P.shot.put(o.matrix, 1, live, 1);
+      // The tail lies along the line it is flying. Shots never turn: the tail is there so that you can see it.
+      const A = ang(b.u), x = -b.du, z = b.dv - a.climb, l = Math.hypot(x, z) || 1; o.lookAt(this.v2.set(p.x + (cos(A) * x) / l, p.y + (sin(A) * x) / l, p.z - -z / l)); o.scale.set(0.34, 0.34, 2.4); o.updateMatrix(); P.flame.put(o.matrix, 0.75 * live, 0.07 * live, 0.05 * live);
     }
     o.scale.setScalar(1);
   }
@@ -372,11 +369,13 @@ export class View {
       const p = this.pos(q.u, q.v, q.h);
       if (q.kind === 'graft') {
         const m = this.loose[k++]; if (!m) continue; const c = this.c1.setHex(GRAFTS[q.id].color); m.visible = true; m.geometry = this.graftGeos[q.id]; m.position.copy(p); m.rotation.set(0, 0, 0); m.rotateZ(ang(q.u)); m.rotateY(t * 2.4); m.rotateX(0.5); m.scale.setScalar(1.5);
-        this.glows.add(p.x, p.y, p.z, 3.4 + sin(t * 5) * 0.4, c.r * 0.5, c.g * 0.5, c.b * 0.5); for (let j = 0; j < 8; j++) { const w = (j / 8) * PI * 2 + t * 2; const e = this.v2.set(cos(w) * 1.15, 0, sin(w) * 1.15).applyAxisAngle(Z, ang(q.u)); this.glows.add(p.x + e.x, p.y + e.y, p.z + e.z, 0.3, c.r * 2, c.g * 2, c.b * 2); }
+        o.position.copy(p); o.rotation.set(0, 0, 0); o.scale.setScalar(2.5 + sin(t * 6) * 0.2); o.updateMatrix(); P.mark.put(o.matrix, c.r, c.g, c.b); o.scale.setScalar(1);
         continue;
       }
-      o.position.copy(p); o.rotation.set(t * 3 + q.u, t * 2.3, 0); o.scale.setScalar(1); o.updateMatrix();
-      if (q.kind === 'cell') { P.cell.put(o.matrix, 0.5, 2.3, 2.8); this.glows.add(p.x, p.y, p.z, 0.9, 0.08, 0.5, 0.62); } else { P.scrap.put(o.matrix, 1.5, 1.3, 0.9); this.glows.add(p.x, p.y, p.z, 0.55, 0.45, 0.28, 0.06); }
+      const cell = q.kind === 'cell';
+      o.position.copy(p); o.rotation.set(t * 3 + q.u, t * 2.3, 0); o.scale.setScalar(1.25); o.updateMatrix(); (cell ? P.cell : P.scrap).put(o.matrix);
+      // A line back to the ship on anything the magnet has hold of: it is coming because you are pulling it.
+      if (q.pull > 0.15) { const to = this.pos(a.ship.u, a.v, 1.05, this.v2), d = p.distanceTo(to); o.position.copy(p).lerp(to, 0.5); o.lookAt(to); o.scale.set(0.03, 0.03, d); o.updateMatrix(); P.bolt.put(o.matrix, cell ? 0.1 : 0.5, cell ? 0.5 : 0.32, cell ? 0.22 : 0.06); o.scale.setScalar(1); }
     }
   }
   private drawQueen(a: Ascent, t: number): void {
@@ -402,8 +401,6 @@ export class View {
     });
     const fs = 34, ff = Math.floor((a.base - 20) / fs);
     this.far.forEach((m, j) => { const i = ff + ((((j - ff) % 6) + 6) % 6), A = i * 2.1 + a.round, away = R + 27 + hash(i, 15) * 20, v = i * fs; m.position.set(sin(A) * away, -cos(A) * away, -v); m.rotation.set(hash(i, 17) * 2 - 1, hash(i, 18) * 6, A + t * 0.01); m.scale.setScalar(1.7 + hash(i, 19)); });
-    const hs = 44, hf = Math.floor((a.base - 14) / hs);
-    this.hoops.forEach((m, j) => { const i = hf + ((((j - hf) % 4) + 4) % 4), v = i * hs + 30; m.visible = v > 0 && v < a.length - 12; m.geometry = this.hoopGeos[((i % 3) + 3) % 3]; m.position.z = -v; m.rotation.z = i * 1.9 + t * (i % 2 ? 0.02 : -0.015); });
     this.gate.visible = a.length - a.base < 230; this.gate.rotation.z = t * 0.12;
     if (this.gate.visible) { const k = clamp((230 - a.length + a.base) / 100); for (let j = 0; j < 24; j++) { const w = (j / 24) * PI * 2 + this.gate.rotation.z; this.glows.add(sin(w) * (R + 0.7), -cos(w) * (R + 0.7), -a.length + 0.6, 1.4, 0.5 * k, 1.3 * k, 1.6 * k); } }
   }
@@ -412,7 +409,7 @@ export class View {
     a.lamps.forEach((L, k) => {
       const s = this.spots[k], b = this.beams[k], from = this.v1.set(k ? 0.62 : -0.62, -0.14, -0.2); this.ship.localToWorld(from);
       const to = this.pos(L.u, max(L.v, v + 6), L.h, this.v2), d = from.distanceTo(to); q[k].lerp(to, 1);
-      s.position.copy(from); s.target.position.copy(to); s.target.updateMatrixWorld(); s.intensity = 6.5 * d ** 1.15 * on; s.angle = 0.15;
+      s.position.copy(from); s.target.position.copy(to); s.target.updateMatrixWorld(); s.intensity = 5.2 * d ** 1.15 * on; s.angle = 0.15;
       b.position.copy(from); b.lookAt(to); const r = Math.tan(0.13) * d * 1.25; b.scale.set(r, r, d * 1.25); b.material.uniforms.k.value = on * (L.lock ? 1.15 : 0.85) * (a.shielded ? 0.4 : 1); b.visible = on > 0;
     });
   }
@@ -436,6 +433,7 @@ export class View {
   private rain = 0;
 }
 
-const Z = new THREE.Vector3(0, 0, 1);
 function beamGeo(): THREE.BufferGeometry { const g = new THREE.CylinderGeometry(1, 0.05, 1, 10, 1, true); g.translate(0, 0.5, 0); g.rotateX(PI / 2); return g; }
-function scrapGeo(): THREE.BufferGeometry { const b = new G.Build(); b.ring(0.15, 0.06, 0, 0, 0, 0xffc24a, { n: 6, m: 4 }); b.box(0.08, 0.3, 0.08, 0.1, 0.05, 0.05, 0xb98a3a); return b.done(); }
+/** Scrap: a gold hex nut on a bolt. A cell: a green can with a cap at each end. Lit like objects, not like lamps. */
+function scrapGeo(): THREE.BufferGeometry { const b = new G.Build(); b.ring(0.15, 0.065, 0, 0, 0, 0xffb52e, { n: 6, m: 4, glow: 0.35 }); b.tube(0.05, 0.05, 0.34, 0, 0, 0, 0xd9a440, { n: 6, glow: 0.2 }); return b.done(); }
+function cellGeo(): THREE.BufferGeometry { const b = new G.Build(); b.tube(0.12, 0.12, 0.24, 0, 0, 0, 0x4dff8c, { n: 8, glow: 0.6 }); for (const z of [-0.15, 0.15]) b.tube(0.14, 0.14, 0.07, 0, 0, z, G.INK.pale, { n: 8 }); return b.done(); }

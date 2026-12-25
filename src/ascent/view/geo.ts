@@ -97,10 +97,10 @@ export const CLOCK = { value: 0 };
 export const CUT = { value: new THREE.Vector4(0, 0, -1, 0) };
 
 /** The one surface: panels, rivets, rust and lit windows, in the model's own space so it never swims. */
-export function hullMaterial(o: { scale?: number; rust?: number; windows?: number; metal?: number; rough?: number; light?: number } = {}): THREE.MeshStandardMaterial {
+export function hullMaterial(o: { scale?: number; rust?: number; windows?: number; metal?: number; rough?: number; light?: number; whole?: boolean } = {}): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: o.metal ?? 0.45, roughness: o.rough ?? 0.6 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.uT = CLOCK; s.uniforms.uCut = CUT;
+    s.uniforms.uT = CLOCK; s.uniforms.uCut = o.whole ? { value: new THREE.Vector4() } : CUT; // whole: never cut a window in it
     s.uniforms.uS = { value: new THREE.Vector4(o.scale ?? 1, o.rust ?? 0.5, o.windows ?? 0, o.light ?? 1) };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 glow;varying vec2 vG;varying vec3 vP;varying vec3 vO;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=glow;vP=position;vO=normal;');
@@ -160,7 +160,7 @@ export function plateGeo(k: number): THREE.BufferGeometry {
 export function windowGeo(): THREE.BufferGeometry {
   const b = new Build();
   b.box(0.98, 0.94, 0.98, 0, 0, 0, INK.dark, { c: 0.08 });
-  for (const x of [-0.24, 0.24]) { b.box(0.36, 0.05, 0.7, x, 0.47, 0, INK.warm, { glow: 0.9, c: 0 }); b.box(0.34, 0.5, 0.04, x, 0.02, 0.49, INK.warm, { glow: 0.7, c: 0 }); }
+  for (const x of [-0.24, 0.24]) { b.box(0.36, 0.05, 0.7, x, 0.47, 0, INK.warm, { glow: 0.5, c: 0 }); b.box(0.34, 0.5, 0.04, x, 0.02, 0.49, INK.warm, { glow: 0.42, c: 0 }); }
   b.box(0.98, 0.1, 0.09, 0, 0.5, 0, INK.pale); b.box(0.09, 0.12, 0.98, 0, 0.5, 0, INK.pale); b.box(0.98, 0.09, 0.1, 0, 0.02, 0.5, INK.pale);
   return b.done();
 }
@@ -237,7 +237,7 @@ export function engineGeo(): THREE.BufferGeometry {
   const b = new Build();
   b.tube(0.82, 0.74, 0.5, 0, 0, -0.1, INK.dark, { n: 18 }); b.tube(0.74, 0.86, 0.3, 0, 0, 0.3, INK.steel, { n: 18, open: true });
   b.ring(0.8, 0.09, 0, 0, 0.46, INK.pale, { n: 22 }); b.ring(0.84, 0.07, 0, 0, 0.02, INK.hazard, { n: 22 });
-  b.add(new THREE.CircleGeometry(0.72, 18), 0, 0, 0.2, INK.cyan, { glow: 1.15 });
+  b.add(new THREE.CircleGeometry(0.72, 18), 0, 0, 0.2, INK.cyan, { glow: 0.62 });
   for (let k = 0; k < 9; k++) b.at(0, 0, 0.3, () => b.box(0.07, 0.56, 0.16, 0, 0.42, 0, INK.black, { r: [0, 0.5, 0], c: 0 }), [0, 0, (k / 9) * Math.PI * 2]);
   b.tube(0.2, 0.1, 0.3, 0, 0, 0.36, INK.pale, { n: 10 });
   for (let k = 0; k < 4; k++) b.at(0, 0, 0, () => b.box(0.3, 0.26, 0.56, 0, 0.84, -0.05, INK.gun, { c: 0.05 }), [0, 0, Math.PI / 4 + (k * Math.PI) / 2]);
@@ -251,14 +251,17 @@ export function engineGeo(): THREE.BufferGeometry {
  * the wings and the reactor are Scrapjaw's. Nose toward -z.
  */
 export function shipGeo(): THREE.BufferGeometry {
-  const b = new Build(), leaf = new THREE.Shape();
+  const b = new Build(), Y = INK.hazard, leaf = new THREE.Shape();
   leaf.moveTo(0, 1.15); leaf.quadraticCurveTo(0.4, 0.35, 0.2, -0.85); leaf.lineTo(-0.2, -0.85); leaf.quadraticCurveTo(-0.4, 0.35, 0, 1.15);
   b.add(new THREE.ExtrudeGeometry(leaf, { depth: 0.16, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.08, bevelSegments: 2, curveSegments: 6 }), 0, -0.1, 0, 0xaeb8c2, { r: [-Math.PI / 2, 0, 0] });
   b.ring(0.36, 0.065, 0, 0.16, 0.08, 0xd6dee4, { n: 24, r: [Math.PI / 2, 0, 0] });
-  b.add(new THREE.SphereGeometry(0.21, 14, 10), 0, 0.16, 0.08, INK.cyan, { glow: 2.6 });
+  b.add(new THREE.SphereGeometry(0.21, 14, 10), 0, 0.16, 0.08, INK.cyan, { glow: 0.8 });
   for (const s of [-1, 1]) {
     // Jaws: two hooked prongs, toothed on the inside.
-    b.bar([s * 0.24, 0.02, -0.55], [s * 0.46, 0.0, -1.05], 0.15, 0x8f9ba8); b.bar([s * 0.46, 0, -1.02], [s * 0.3, -0.01, -1.5], 0.115, 0xd6dee4);
+    b.bar([s * 0.24, 0.02, -0.55], [s * 0.46, 0.0, -1.05], 0.17, Y); b.bar([s * 0.46, 0, -1.02], [s * 0.3, -0.01, -1.5], 0.125, 0xd6dee4); b.box(0.2, 0.2, 0.14, s * 0.45, 0, -1.02, INK.gun, { c: 0.04 });
+    // Built by people who do not trust a thin plate: bolted shoulders, a smokestack each side, brass caps.
+    b.box(0.26, 0.2, 0.56, s * 0.36, 0.1, -0.12, Y, { c: 0.05, r: [0, s * 0.12, s * -0.25] }); b.box(0.16, 0.06, 0.4, s * 0.37, 0.22, -0.12, INK.black, { c: 0.01, r: [0, s * 0.12, s * -0.25] }); for (const z of [-0.32, 0.08]) b.tube(0.03, 0.03, 0.05, s * 0.45, 0.21, z, INK.pale, { n: 6, r: [Math.PI / 2, 0, 0] });
+    b.tube(0.055, 0.055, 0.3, s * 0.24, 0.3, 0.5, INK.gun, { n: 8, r: [-1.0, 0, 0], open: true }); b.ring(0.06, 0.018, s * 0.24, 0.43, 0.58, 0xc98a3a, { n: 10, r: [0.55, 0, 0] });
     for (let k = 0; k < 3; k++) b.add(new THREE.ConeGeometry(0.045, 0.16, 5), s * (0.36 - k * 0.012), 0, -1.08 - k * 0.13, INK.bone, { r: [0, 0, s * Math.PI / 2] });
     // Swept wing in two courses, with a hot leading edge.
     const w = new THREE.Shape(); w.moveTo(0.18, 0.35); w.lineTo(0.98, -0.42); w.lineTo(1.12, -0.92); w.lineTo(0.72, -0.72); w.lineTo(0.2, -0.62); w.closePath();
@@ -369,16 +372,6 @@ export function hulkGeo(k: number): THREE.BufferGeometry {
     b.box(1.6, 1.6, 36, 0, -5.4, 0, INK.girder, { c: 0.2 }); for (let i = 0; i < 5; i++) { const z = -14 + i * 6.6; if (i === 3) { ribs(2.4, 1.4, z - 2, 4, 1.2); continue; } b.add(new THREE.IcosahedronGeometry(3.1, 2), 0, -3.5, z, i % 2 ? INK.bone : INK.ochre); b.ring(3.15, 0.16, 0, -3.5, z, INK.dark, { n: 26 }); b.ring(3.15, 0.12, 0, -3.5, z, INK.dark, { n: 26, r: [0, Math.PI / 2, 0] }); }
     for (const x of [-1.8, 1.8]) b.tube(0.28, 0.28, 32, x, -5, 0, INK.pale, { n: 7 }); b.box(4.6, 3.6, 4, 0, -4, 17.4, INK.steel, { c: 0.5 }); b.box(3.6, 0.5, 0.2, 0, -3, 15.3, INK.warm, { glow: 0.6, c: 0 }); greeble(16, 1.4, -4.4, -16, 16); lamps(7, 2, -3.2, -16, 17);
   }
-  return b.done();
-}
-/** A frame of the shaft itself: a broken hoop of old station ring, just outside the lanes. */
-export function hoopGeo(k: number, R0: number): THREE.BufferGeometry {
-  const b = new Build(), r = rnd(k * 131 + 9), n = 40;
-  for (let i = 0; i < n; i++) {
-    if (r() < 0.18 + k * 0.08 || (i > 8 && i < 15 + k * 2)) continue;
-    b.at(0, 0, 0, () => { b.box(1.5, 0.5, 0.7, 0, -R0, 0, i % 5 ? INK.gun : INK.steel, { c: 0.08 }); if (i % 4 === 0) b.box(0.5, 0.8, 1.2, 0, -R0 - 0.3, 0, INK.primer); if (i % 5 === 2) b.box(0.3, 0.08, 0.12, 0, -R0 + 0.27, 0.2, INK.amber, { glow: 2.6, blink: ((i * 0.37) % 1) * 0.9 + 0.05, c: 0 }); if (r() < 0.3) b.bar([0, -R0, 0], [R(-1, 1), -R0 - 1.6, 1.5 + r()], 0.12, INK.rust); }, [0, 0, (i / n) * Math.PI * 2]);
-  }
-  function R(a: number, c: number) { return a + r() * (c - a); }
   return b.done();
 }
 /** The way out: a working ring, clean and lit, at the top of every round. */

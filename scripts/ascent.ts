@@ -27,7 +27,7 @@ export function fly(seed: number, rounds: number) {
   let f = 0, from = 0;
   while (a.round <= rounds && f++ < 60 * 60 * 14) {
     a.step(pilot(a));
-    for (const e of a.events) { n[e.t] = (n[e.t] ?? 0) + 1; if (e.t === 'gate') { log.push(`R${a.round} ${Math.round((f - from) / 60)}s hull ${a.ship.hull} grafts ${a.grafts.filter(Boolean).length}`); from = f; } }
+    for (const e of a.events) { n[e.t] = (n[e.t] ?? 0) + 1; if (e.t === 'gate') { log.push(`R${a.round} ${a.tons}/${a.job.quota}T ${a.haul}+${a.job.pay}$ ${Math.round((f - from) / 60)}s hull ${a.ship.hull} grafts ${a.grafts.filter(Boolean).length}`); from = f; } }
     if (a.phase === 'dead') { log.push(`DEAD in R${a.round} at ${Math.round(a.progress * 100)}% after ${Math.round((f - from) / 60)}s`); break; }
   }
   return { a, n, log, frames: f };

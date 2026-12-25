@@ -6,12 +6,12 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 export class Post {
-  private comp: EffectComposer; private bloom: UnrealBloomPass; private fin: ShaderPass;
+  private comp: EffectComposer; pass: RenderPass; private bloom: UnrealBloomPass; private fin: ShaderPass;
   /** kick: lens punch (0..1). dark: how far the world dims behind the shield. hurt: red edges. white: fade to light. */
   kick = 0; dark = 0; hurt = 0; white = 0; centre = new THREE.Vector2(0.5, 0.35);
   constructor(private gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera) {
     this.comp = new EffectComposer(gl, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 }));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(64, 64), 0.42, 0.55, 1.0);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(64, 64), 0.24, 0.4, 1.1);
     this.fin = new ShaderPass(new THREE.ShaderMaterial({
       uniforms: { tDiffuse: { value: null }, kick: { value: 0 }, dark: { value: 0 }, hurt: { value: 0 }, white: { value: 0 }, c: { value: this.centre }, t: { value: 0 }, asp: { value: 1 }, rad: { value: 0.2 } },
       vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -25,7 +25,7 @@ vec2 q=u-.5;float vig=dot(q,q);o*=1.-vig*.85;o=mix(o,vec3(1.,.04,.08)*(.3+l),hur
 o=aces(o);o=mix(o,vec3(.93,.98,1.),white);o=pow(o,vec3(.4545));o+=(fract(sin(dot(u*vec2(931.,1217.)+t,vec2(12.9898,78.233)))*43758.5453)-.5)*.022;gl_FragColor=vec4(o,1.);}`,
       depthTest: false, depthWrite: false,
     }));
-    this.comp.addPass(new RenderPass(scene, cam)); this.comp.addPass(this.bloom); this.comp.addPass(this.fin);
+    this.pass = new RenderPass(scene, cam); this.comp.addPass(this.pass); this.comp.addPass(this.bloom); this.comp.addPass(this.fin);
   }
   resize(w: number, h: number, ratio: number, bloom: boolean): void { this.comp.setPixelRatio(ratio); this.comp.setSize(w, h); this.bloom.setSize((w * ratio) / 2, (h * ratio) / 2); this.bloom.enabled = bloom; }
   render(time: number, rad: number): void {

@@ -5,72 +5,110 @@ import { Build, CLOCK, INK, SHADER, hullMaterial } from './geo';
 
 const ADD = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false } as const;
 
-// ------------------------------------------------------------------ shield
+// ------------------------------------------------------------------ the shell
+
+/** A piece of thick sphere: latitude x0..x1 measured along the axle, and half-width w in angle round it. */
+function shellPiece(x0: number, x1: number, w: number, r0: number, r1: number): THREE.BufferGeometry {
+  const out: number[] = [], nx = 3, nw = 4, P = (i: number, k: number, r: number) => { const x = x0 + ((x1 - x0) * i) / nx, q = Math.sqrt(Math.max(0, 1 - x * x)), a = ((k / nw) * 2 - 1) * w; return [x * r, Math.cos(a) * q * r, Math.sin(a) * q * r]; };
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => out.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nw; k++) { quad(P(i, k, r1), P(i, k + 1, r1), P(i + 1, k + 1, r1), P(i + 1, k, r1)); quad(P(i, k, r0), P(i + 1, k, r0), P(i + 1, k + 1, r0), P(i, k + 1, r0)); }
+  for (let i = 0; i < nx; i++) { quad(P(i, 0, r0), P(i, 0, r1), P(i + 1, 0, r1), P(i + 1, 0, r0)); quad(P(i, nw, r0), P(i + 1, nw, r0), P(i + 1, nw, r1), P(i, nw, r1)); }
+  for (let k = 0; k < nw; k++) { quad(P(0, k, r0), P(0, k + 1, r0), P(0, k + 1, r1), P(0, k, r1)); quad(P(nx, k, r0), P(nx, k, r1), P(nx, k + 1, r1), P(nx, k + 1, r0)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3)); return g;
+}
+/** One of the six armoured doors at each end of the axle. */
+function petalGeo(): THREE.BufferGeometry {
+  const b = new Build();
+  b.add(shellPiece(0.4, 0.93, 0.47, 0.84, 0.95), 0, 0, 0, INK.pale); b.add(shellPiece(0.46, 0.62, 0.36, 0.95, 0.99), 0, 0, 0, INK.hazard); b.add(shellPiece(0.68, 0.88, 0.3, 0.95, 0.985), 0, 0, 0, INK.gun);
+  b.add(shellPiece(0.405, 0.43, 0.42, 0.95, 0.975), 0, 0, 0, 0xffffff, { glow: 0.8 });
+  for (const a of [-0.36, 0.36]) { const q = Math.sqrt(1 - 0.65 * 0.65) * 0.97; b.tube(0.03, 0.03, 0.05, 0.65 * 0.97, Math.cos(a) * q, Math.sin(a) * q, INK.black, { n: 6, r: [Math.PI / 2, 0, 0] }); }
+  return b.done();
+}
+/** One link of the grinding track that runs round the middle, with its tooth. */
+function linkGeo(): THREE.BufferGeometry {
+  const b = new Build();
+  b.box(0.74, 0.12, 0.36, 0, 0.87, 0, INK.gun, { c: 0.03 }); for (const s of [-1, 1]) { b.box(0.1, 0.1, 0.3, s * 0.31, 0.93, 0, INK.hazard, { c: 0.02 }); b.box(0.24, 0.13, 0.1, s * 0.13, 0.955, s * 0.0 - 0.02, INK.pale, { r: [0, s * 0.5, 0], c: 0.03 }); }
+  b.add(new THREE.ConeGeometry(0.09, 0.16, 4), 0, 1.0, 0.06, INK.pale); b.box(0.66, 0.05, 0.035, 0, 0.9, 0.2, 0xffffff, { glow: 0.55, c: 0 });
+  return b.done();
+}
+/** The bearing at each end of the axle. */
+function hubGeo(): THREE.BufferGeometry {
+  const b = new Build(), r: [number, number, number] = [0, Math.PI / 2, 0];
+  b.tube(0.3, 0.36, 0.16, 0.86, 0, 0, INK.gun, { n: 12, r: [0, -Math.PI / 2, 0] }); b.ring(0.3, 0.035, 0.95, 0, 0, INK.hazard, { n: 18, r }); b.tube(0.13, 0.1, 0.12, 0.98, 0, 0, INK.pale, { n: 6, r: [0, -Math.PI / 2, 0] }); b.ring(0.2, 0.02, 0.955, 0, 0, 0xffffff, { n: 14, r, glow: 2.4 });
+  return b.done();
+}
 
 /**
- * The Smash shield. A sphere of plates that slams together round the ship in a few frames, burns while it protects you,
- * and flies apart the moment it stops. What you see is exactly what the sim enforces: same radius, same frames.
+ * The Smash. The ship folds away inside a riveted iron ball: a grinding track round the middle, six doors clamping shut
+ * at each end of the axle. It slams together in five frames, rolls the way you are going, and springs open the moment it
+ * stops protecting you. What you see is exactly what the sim enforces: same radius, same frames.
  */
 export class Shield {
   group = new THREE.Group();
-  private u = { t: CLOCK, open: { value: 0 }, burst: { value: 0 }, heat: { value: 0 }, power: { value: 0 }, dir: { value: new THREE.Vector3(0, 0, -1) }, charge: { value: 0 } };
-  private shell: THREE.Mesh; private body: THREE.Mesh; private rings: THREE.Mesh[] = []; private ringT = 9; private gone = 1; private was = false; private age = 0;
+  /** 0: put away. 1: shut. The ship is hidden while it is mostly shut. */
+  shut = 0;
+  private body: THREE.Mesh; private rings: THREE.Mesh[] = []; private ringT = 9; private age = 9; private roll = 0; private rate = 0;
+  private petals: THREE.InstancedMesh; private links: THREE.InstancedMesh; private hubs: THREE.InstancedMesh; private o = new THREE.Object3D(); private tint = new THREE.Color(); private to = new THREE.Color();
+  private u = { gain: { value: 0 }, c: { value: new THREE.Color() } };
+  private A = new THREE.Matrix4(); private B = new THREE.Matrix4(); private X = new THREE.Vector3(); private Z = new THREE.Vector3();
   constructor() {
-    const g = new THREE.IcosahedronGeometry(1, 2), n = g.attributes.position.count, bary = new Float32Array(n * 3), mid = new Float32Array(n * 3), rnd = new Float32Array(n), p = g.attributes.position;
-    for (let i = 0; i < n; i += 3) {
-      const m = new THREE.Vector3(); for (let k = 0; k < 3; k++) m.add(new THREE.Vector3().fromBufferAttribute(p, i + k)); m.divideScalar(3);
-      const r = Math.random(); for (let k = 0; k < 3; k++) { bary[(i + k) * 3 + k] = 1; m.toArray(mid, (i + k) * 3); rnd[i + k] = r; }
-    }
-    g.setAttribute('bary', new THREE.BufferAttribute(bary, 3)); g.setAttribute('mid', new THREE.BufferAttribute(mid, 3)); g.setAttribute('rnd', new THREE.BufferAttribute(rnd, 1));
-    this.shell = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...ADD, side: THREE.DoubleSide, uniforms: this.u,
-      vertexShader: `uniform float open,burst,charge,t;attribute vec3 bary,mid;attribute float rnd;varying vec3 vB,vN,vV,vM;varying float vR,vK;
-void main(){vB=bary;vR=rnd;vM=mid;
-float k=clamp(open*1.7-rnd*.7,0.,1.);float e=1.-pow(1.-k,3.);float over=1.+sin(k*3.1416)*.38;
-vec3 c=mid*(e*over),q=(position-mid)*(e*.985);
-float ch=step(rnd,charge)*(1.-step(.001,open));
-if(ch>0.){c=mid*(.62+.1*sin(t*30.+rnd*40.)*charge);q=(position-mid)*.55;k=charge*.6;}
-c*=1.+burst*(.35+rnd*1.1);float a=burst*(rnd*7.-3.5);q=mix(q,q.yzx,clamp(abs(a)*.3,0.,1.))*(1.-burst*.7);
-vK=k;vec4 m=modelViewMatrix*vec4(c+q,1.);vN=normalize(normalMatrix*mid);vV=normalize(-m.xyz);gl_Position=projectionMatrix*m;}`,
-      fragmentShader: `uniform float t,open,burst,heat,power,charge;uniform vec3 dir;varying vec3 vB,vN,vV,vM;varying float vR,vK;
-void main(){if(vK<=.001)discard;float w=min(vB.x,min(vB.y,vB.z)),f=fwidth(w);float edge=1.-smoothstep(f*.7,f*1.7+.012,w);float halo=1.-smoothstep(0.,.16,w);
-float fr=pow(1.-abs(dot(vN,vV)),2.2);float bow=pow(max(0.,dot(vM,dir)),3.);
-float band=pow(.5+.5*sin(vM.z*9.+t*26.),6.);float flick=.75+.25*sin(t*50.+vR*60.);
-vec3 cold=vec3(.16,.85,1.),hot=vec3(1.,.42,.08),gold=vec3(1.,.74,.16);vec3 c=mix(cold,hot,clamp(power*.75,0.,1.));c=mix(c,gold,heat);
-float flash=exp(-max(0.,open-1.)*5.);
-float front=gl_FrontFacing?1.:.42;vec3 o=c*front*(edge*(1.1+1.6*fr)*flick+halo*.12+pow(fr,2.)*.8+step(.84,vR)*.13*flick+band*(.02+edge*.6))+mix(c,vec3(1.),.6)*edge*bow*1.6+c*bow*.1+mix(c,vec3(1.),.5)*flash*(.1+edge*1.4);
-if(charge>0.&&open<=0.)o=mix(vec3(1.,.5,.12),vec3(1.),step(1.,charge)*.6)*(edge*2.+.25)*(.4+charge);
-o*=.62;o*=1.-burst*burst;if(burst>0.)o=mix(o,vec3(.25,.55,1.)*(edge+.2),burst)*(1.-burst);
-gl_FragColor=vec4(o,1.);}` }));
-    this.body = new THREE.Mesh(new THREE.SphereGeometry(0.97, 32, 20), new THREE.ShaderMaterial({ ...ADD, side: THREE.BackSide, uniforms: this.u,
+    const m = hullMaterial({ scale: 2.4, rust: 0.1, metal: 0.5, rough: 0.4, whole: true }), inst = (g: THREE.BufferGeometry, n: number) => { const x = new THREE.InstancedMesh(g, m, n); x.frustumCulled = false; for (let k = 0; k < n; k++) x.setColorAt(k, new THREE.Color(1, 1, 1)); this.group.add(x); return x; };
+    this.petals = inst(petalGeo(), 12); this.links = inst(linkGeo(), 14); this.hubs = inst(hubGeo(), 2);
+    // A thin skin of light at the exact edge of the protection, and the furnace showing between the plates.
+    this.body = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.ShaderMaterial({ ...ADD, uniforms: this.u,
       vertexShader: 'varying vec3 vN,vV;void main(){vec4 m=modelViewMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vV=normalize(-m.xyz);gl_Position=projectionMatrix*m;}',
-      fragmentShader: 'uniform float open,heat,power,burst;varying vec3 vN,vV;void main(){if(open<=0.||burst>0.)discard;float f=1.-abs(dot(vN,vV));vec3 c=mix(mix(vec3(.05,.42,.7),vec3(.8,.22,.03),clamp(power*.75,0.,1.)),vec3(.8,.5,.06),heat);gl_FragColor=vec4(c*(.035+pow(f,4.)*1.1)*min(1.,open*2.),1.);}' }));
+      fragmentShader: 'uniform float gain;uniform vec3 c;varying vec3 vN,vV;void main(){float f=1.-abs(dot(vN,vV));gl_FragColor=vec4(c*gain*(.004+pow(f,5.)*.7),1.);}' }));
+    this.body.renderOrder = 5; this.group.add(this.body);
     for (let k = 0; k < 2; k++) {
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 72), new THREE.MeshBasicMaterial({ ...ADD, color: k ? 0xffffff : 0x5ef2ff, side: THREE.DoubleSide }));
-      m.visible = false; this.rings.push(m); this.group.add(m);
+      const r = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 72), new THREE.MeshBasicMaterial({ ...ADD, color: k ? 0xffffff : 0x5ef2ff, side: THREE.DoubleSide }));
+      r.visible = false; this.rings.push(r); this.group.add(r);
     }
-    this.shell.frustumCulled = this.body.frustumCulled = false; this.shell.renderOrder = 6; this.body.renderOrder = 5;
-    this.group.add(this.shell, this.body);
   }
-  fire(): void { this.ringT = 0; }
-  update(on: boolean, r: number, power: number, gold: boolean, charge: number, dir: THREE.Vector3, dt: number, ends: number): void {
-    if (on && !this.was) { this.age = 0; this.gone = 0; if (this.ringT > 0.05) this.ringT = 0; }
-    this.was = on; this.age += dt;
-    if (!on) this.gone = Math.min(1, this.gone + dt / 0.24);
-    const U = this.u;
-    // Fully closed in five frames.
-    U.open.value = on ? this.age / 0.085 : this.gone < 1 ? 1.5 : 0;
-    U.burst.value = on || this.gone >= 1 ? 0 : this.gone; U.power.value = power; U.dir.value.copy(dir);
-    U.heat.value += ((gold ? 1 : 0) - U.heat.value) * Math.min(1, dt * 10); U.charge.value = on ? 0 : charge;
-    this.shell.visible = on || this.gone < 1 || charge > 0; this.body.visible = on;
-    // The last few frames of a Rampage stutter, so its end is never a surprise.
-    const blink = gold && ends < 80 && (ends >> 3) % 2 === 0 ? 0.9 : 1;
-    this.shell.scale.setScalar((on || this.gone < 1 ? r : 2.1) * blink); this.body.scale.setScalar(r * blink);
-    this.ringT += dt;
-    this.rings.forEach((m, k) => {
-      const q = (this.ringT - k * 0.05) / 0.38; m.visible = q > 0 && q < 1; if (!m.visible) return;
-      m.scale.setScalar(r * (0.6 + (1 - (1 - q) ** 3) * (k ? 2.1 : 3.4))); (m.material as THREE.MeshBasicMaterial).opacity = (1 - q) ** 2 * (k ? 0.5 : 0.35);
+  fire(): void { this.ringT = 0; this.age = 0; }
+  /** up: away from the wall. dir: the way it is rolling. ends: frames of Rampage left. */
+  update(o: { on: boolean; r: number; power: number; gold: boolean; charge: number; up: THREE.Vector3; dir: THREE.Vector3; dt: number; ends: number; cam: THREE.Quaternion }): void {
+    const { on, r, charge, dt } = o; this.age += dt;
+    // Shut in five frames; open again in nine.
+    this.shut = on ? Math.min(1, this.shut + dt / 0.085) : Math.max(charge > 0 ? 0.3 + charge * 0.12 : 0, this.shut - dt / 0.15);
+    const k = this.shut, vis = k > 0.001; this.petals.visible = this.links.visible = this.hubs.visible = vis; this.body.visible = on;
+    this.ringT += dt; const inv = this.group.quaternion;
+    if (vis) {
+      this.Z.copy(o.dir).multiplyScalar(-1); this.X.crossVectors(o.up, this.Z).normalize(); this.A.makeBasis(this.X, o.up, this.Z); inv.setFromRotationMatrix(this.A);
+      this.rate += ((on ? 11 : charge * 26) - this.rate) * Math.min(1, dt * 14); this.roll -= this.rate * dt;
+      const hot = o.gold ? 0 : on ? o.power : charge, stutter = o.gold && o.ends < 80 && (o.ends >> 3) % 2 === 0;
+      this.to.setRGB(o.gold ? 1.7 : 1 + hot * 0.9, o.gold ? 1.18 : 1 + hot * 0.02, o.gold ? 0.42 : 1.05 - hot * 0.6); if (stutter) this.to.multiplyScalar(0.45); this.tint.lerp(this.to, on && this.age < 0.05 ? 1 : 0.3);
+      // The slam: a white flash and a little overshoot as the doors meet.
+      const flash = on ? 1 + 1.3 * Math.exp(-this.age * 22) : 1, over = on ? 1 + Math.sin(Math.min(1, k) * Math.PI) * 0.16 : 1, sc = r * over * (0.42 + 0.58 * k) * (on ? 0.985 : 1), shake = charge > 0 && !on ? Math.sin(this.age * 90) * 0.05 * charge : 0;
+      this.o.scale.setScalar(sc); this.to.copy(this.tint).multiplyScalar(flash);
+      for (let i = 0; i < 12; i++) {
+        const side = i < 6 ? 0 : Math.PI, open = (1 - k) * (1.9 + (i % 2) * 0.35);
+        this.o.rotation.set(0, 0, 0); this.o.rotateY(side); this.o.rotateX(((i % 6) + 0.5) * (Math.PI / 3) + (side ? -1 : 1) * this.roll * 0.12); this.o.position.set(shake, 0, 0); this.o.updateMatrix();
+        // Hinged at the hub.
+        this.B.makeTranslation(0.88, 0.36, 0); this.A.multiplyMatrices(this.o.matrix, this.B); this.B.makeRotationZ(-open); this.A.multiply(this.B); this.B.makeTranslation(-0.88, -0.36, 0); this.A.multiply(this.B); this.petals.setMatrixAt(i, this.A); this.petals.setColorAt(i, this.to);
+      }
+      for (let i = 0; i < 14; i++) { const e = Math.min(1, Math.max(0, k * 1.6 - (i % 7) * 0.09)); this.o.rotation.set(this.roll + (i / 14) * Math.PI * 2, 0, 0); this.o.position.set(0, 0, 0); this.o.scale.setScalar(sc * (0.35 + 0.65 * e)); this.o.updateMatrix(); this.links.setMatrixAt(i, this.o.matrix); this.links.setColorAt(i, this.to); }
+      for (let i = 0; i < 2; i++) { this.o.rotation.set(0, i * Math.PI, 0); this.o.scale.setScalar(sc); this.o.updateMatrix(); this.hubs.setMatrixAt(i, this.o.matrix); this.hubs.setColorAt(i, this.to); }
+      for (const m of [this.petals, this.links, this.hubs]) { m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }
+      this.u.c.value.setRGB(o.gold ? 1 : 0.2 + hot * 0.8, o.gold ? 0.66 : 0.85 - hot * 0.4, o.gold ? 0.12 : 1 - hot * 0.85); this.u.gain.value = (0.6 + 2 * Math.exp(-this.age * 11)) * (stutter ? 0.3 : 1); this.body.scale.setScalar(r);
+    }
+    this.rings.forEach((m, i) => {
+      const q = (this.ringT - i * 0.05) / 0.34; m.visible = q > 0 && q < 1; if (!m.visible) return; m.quaternion.copy(inv).invert().multiply(o.cam);
+      m.scale.setScalar(r * (0.6 + (1 - (1 - q) ** 3) * (i ? 1.9 : 3))); (m.material as THREE.MeshBasicMaterial).opacity = (1 - q) ** 2 * (i ? 0.4 : 0.26);
     });
   }
+}
+
+/**
+ * What hurts and what pays, told apart by shape as well as colour, and drawn flat over a dark rim so that both read
+ * against anything. Shots are round, red and spiked, with a white heart. A loose graft sits in square corners of its own
+ * colour; scrap and cells are plain gold and green metal, and do not glow.
+ */
+export function markMaterial(shot: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: CLOCK },
+    vertexShader: 'varying vec2 q;varying vec3 c;void main(){q=position.xy*2.;c=instanceColor;vec4 m=viewMatrix*modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.);m.xy+=position.xy*length(instanceMatrix[0].xyz);m.z+=.35;gl_Position=projectionMatrix*m;}',
+    fragmentShader: shot ? `uniform float t;varying vec2 q;varying vec3 c;void main(){float r=length(q),a=atan(q.y,q.x)+t*5.;float sp=.54+.26*pow(abs(cos(a*3.)),9.);if(r>1.)discard;
+float body=1.-smoothstep(sp-.04,sp+.02,r),core=1.-smoothstep(.26,.34,r);vec3 o=mix(vec3(.9,.03,.05),vec3(1.,.36,.12),smoothstep(.6,.3,r));o=mix(o,vec3(1.35,1.25,1.05),core);
+float dark=(1.-smoothstep(sp+.06,1.,r))*.85;gl_FragColor=vec4(o*body*c.r,max(body,dark)*c.g);}` : `varying vec2 q;varying vec3 c;void main(){vec2 a=abs(q);float e=max(a.x,a.y),n=min(a.x,a.y);if(e>.96)discard;float edge=step(.74,e)*step(.34,n);float rim=step(.62,e)*step(.24,n);if(rim<.5)discard;gl_FragColor=vec4(c*edge,edge>.5?.95:.6);}` });
 }
 
 // ------------------------------------------------------------------ lane grid
@@ -88,13 +126,12 @@ float ln(float x,float w){float f=fwidth(x);return 1.-smoothstep(w,w+f*1.5,abs(x
 void main(){float u=atan(p.x,-p.y)/6.28318530718*N;float v=-p.z;float a=v-sv;float d=du(u,su);
 float far=exp(-max(a,0.)*.028)*smoothstep(-9.,-2.,a);
 float fu=min(fwidth(u),fwidth(mod(u,N)));float x2=u*.5;float lane=1.-smoothstep(0.,fu*.6+.012,abs(fract(x2+.5)-.5));if(fu>1.)lane=0.;
-float vv=v*.125;float ring=1.-smoothstep(0.,fwidth(vv)*1.2+.004,abs(fract(vv+.5)-.5));
 float dash=step(.86,fract(v*.09+t*.9+floor(x2)*.37))*lane;
-float near=exp(-d*d*.018);vec3 o=tint*(lane*.055+ring*.07+dash*.3)*far*(.35+near);
+float near=exp(-d*d*.018);vec3 o=tint*(lane*.055+dash*.3)*far*(.35+near);
 float strip=smoothstep(1.05,.85,abs(d))*step(1.,a)*exp(-a*.05);float side=(1.-smoothstep(.03,.07+fu,abs(abs(d)-.95)))*step(1.,a)*exp(-a*.045);
 float tick=step(.9,fract(v*.25))*strip;o+=tint*(strip*.05+side*.55+tick*.35)*aim;
-for(int i=0;i<6;i++){vec4 w=warn[i];if(w.w<=0.)continue;float q=du(u,w.x);float in_=smoothstep(w.y+.15,w.y-.1,abs(q))*step(v,w.z);float run=pow(fract((v-w.z)*.06+t*2.2),3.);float e=1.-smoothstep(.04,.1+fu,abs(abs(q)-w.y));o+=vec3(1.,.09,.13)*w.w*(in_*(.03+.34*run)+e*.55*step(v,w.z))*smoothstep(-9.,-3.,a);}
-float sd=length(vec2(d,v-shock.y))-shock.z;o+=mix(tint,vec3(1.),.5)*shock.w*exp(-sd*sd*2.)*(.22+lane*5.+ring*5.)*step(abs(d),N*.5);
+for(int i=0;i<6;i++){vec4 w=warn[i];if(w.w<=0.)continue;float q=du(u,w.x);float in_=smoothstep(w.y+.15,w.y-.1,abs(q))*step(v,w.z);float run=pow(fract((v-w.z)*.06+t*2.2),3.);float e=1.-smoothstep(.04,.1+fu,abs(abs(q)-w.y));o+=vec3(1.,.09,.13)*w.w*(in_*(.012+.2*run)+e*.22*step(v,w.z))*smoothstep(-9.,-3.,a);}
+float sd=length(vec2(d,v-shock.y))-shock.z;o+=mix(tint,vec3(1.),.5)*shock.w*exp(-sd*sd*2.)*(.22+lane*5.)*step(abs(d),N*.5);
 gl_FragColor=vec4(o,1.);}` });
     this.mesh = new THREE.Mesh(g, this.m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 1;
   }

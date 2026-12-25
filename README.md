@@ -43,17 +43,27 @@ You are a dead debtor stored in a ship Core, bought at auction by THE TALLY to d
 `ASCENT 3D` on the title screen (or `#ascent`, `#ascent-3` for round 3, `#ascent-3-42` for round 3 with seed 42).
 Scrapjaw's playfield rolled into a shaft, seen from inside, climbing away from a planet through a graveyard of dead ships.
 
+- **Anvil Reach.** Between rounds the ship stands on a pad inside a drum hangar while its crew works on it. FIT THE SHIP spends
+  scrap on grafts (fit, weld, swap, mend) and on the hull (plates, Smash recharge, nose cannon); tap the part on the ship or its
+  slot. PICK A HULK offers three contracts. LAUNCH flies you out past the station.
+- **Contracts.** A deep crew has walked each hulk first and prepped it for stripping. You make the last pass, against a tonnage
+  quota. Their report changes the climb: spars already cut, charges left in, a nest found, bulwarks drained and so on. Meeting the
+  quota pays in full plus a bonus; missing it pays by the ton. The list is `PREPS` in `src/ascent/yard.ts`.
 - **Up is up.** Every round opens looking back down at the planet, with wreckage falling past and burning up, before the camera
   swings round to look up the shaft. Whatever comes loose above you therefore falls toward you.
-- **Bulwarks** (yellow and graphite, on hover engines) cannot be broken. Everything rusty is built on them. Shoot out the engines
+- **Bulwarks** (yellow and graphite, on hover engines) cannot be broken, and the ship slides off the nearer edge of one rather
+  than sticking under it. Everything rusty is built on them. Shoot out the engines
   underneath and the whole structure comes down. Cut a piece off its bulwark and that piece comes down.
-- **Smash** raises a sphere of plates round the ship. While you can see it, nothing hurts you: it breaks what it touches and eats
-  shots, which feed the Rampage meter. The white ring is how long it has left. The plates flying apart mean you are exposed again.
+- **Smash** folds the ship into a riveted iron ball with a toothed track round it. While it is shut nothing hurts you: it rolls
+  through what it touches and eats shots, which feed the Rampage meter. The white ring is how long it has left. When the plates
+  hinge open and you see the ship, you are exposed again. Charged it glows orange; in a Rampage it stays shut and turns gold.
+- **Shots and salvage.** Enemy shots are round, red and spiked, are aimed once and never turn. Scrap (gold nuts) and cells (green
+  cans) do not glow, and trail a line to the ship when the magnet has them. A loose graft sits in square corner brackets.
 - **Moths** sleep on the hulks with their wing lights blinking. Your searchlights, your nearness, or losing their perch wakes them.
 - Every third round ends with the Lantern Queen, who sleeps in front of the gate.
 
-The rules are in `src/ascent/sim.ts` (pure and seeded, tested in `tests/ascent.test.ts`), every number worth turning in
-`src/ascent/tuning.ts`, and the picture in `src/ascent/view/`: all models, surfaces and lights are built in code, with no asset files.
+The rules are in `src/ascent/sim.ts` and `src/ascent/yard.ts` (pure and seeded, tested in `tests/ascent.test.ts`), every number worth turning in
+`src/ascent/tuning.ts`, and the picture in `src/ascent/view/` (`dock.ts` is the hangar and the exit flight): all models, surfaces and lights are built in code, with no asset files.
 `npx tsx scripts/ascent.ts 1-4 6` flies seeds 1 to 4 through six rounds with a simple pilot and prints how it went.
 On a phone it starts at medium picture quality and steps down by itself if the frame rate drops.
 

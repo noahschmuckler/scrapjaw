@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Ascent, du, Mat, N, NO_INPUT, R } from '../src/ascent/sim';
 import { TUNE as T } from '../src/ascent/tuning';
+import { buy, offers, options, PREPS, settle } from '../src/ascent/yard';
+import { Rng } from '../src/sim/rng';
 import { fly } from '../scripts/ascent';
 
 /** A round already under way, with an empty shaft unless told otherwise. */
 const playing = (seed = 1, clear = true): Ascent => {
   const a = new Ascent(seed);
-  while (a.phase === 'intro') a.step({ ...NO_INPUT, skip: true });
+  while (a.phase !== 'play') a.step({ ...NO_INPUT, skip: true });
   if (clear) { a.mat.fill(0); a.islands = []; a.moths = []; }
   return a;
 };
@@ -22,6 +24,7 @@ describe('the shaft', () => {
   });
   it('starts each round with a skippable climb away from the planet, then goes up only', () => {
     const a = new Ascent(3);
+    run(a, 30); expect(a.phase).toBe('dock'); a.launch();
     expect(a.phase).toBe('intro');
     run(a, T.round.intro + 1);
     expect(a.phase).toBe('play');
@@ -94,6 +97,48 @@ describe('moths', () => {
     expect(seen).toContain('wake'); expect(m.state).toBe('hunt'); expect(run(a, 260)).toContain('mothShot');
   });
   it('wake when their perch is shot away', () => { const { a, m } = sleeper(40); a.set(5, 40, Mat.Girder); m.perch = 40; m.perchC = 5; run(a, 2); expect(m.state).toBe('sleep'); a.hurtCell(5, 40, 99); run(a, 1); expect(m.state).toBe('wake'); });
+});
+
+describe('bulwarks overhead', () => {
+  it('never pin the ship: it slides off the nearer edge, unhurt', () => {
+    for (const w of [4, 6, 8]) for (const off of [-w / 2, -w / 2 + 1, -1]) {
+      const a = playing(); (a as unknown as { bulwark(c: number, w: number, r: number): void }).bulwark(off, w, 20); a.ship.iframes = 0; let under = 0; const seen: string[] = [];
+      for (let k = 0; k < 420; k++) { a.step(NO_INPUT); seen.push(...a.events.map((e) => e.t)); if (a.solid(a.ship.u, a.v + 1.1) === Mat.Bulwark) under++; }
+      expect(under, `width ${w}, offset ${off}`).toBeLessThan(20); expect(seen).not.toContain('hit');
+    }
+  });
+});
+
+describe('enemy shots', () => {
+  it('are aimed once and never turn', () => {
+    const a = playing(2, false), way = new Map<object, string>(); let n = 0;
+    for (let k = 0; k < 3600 && a.phase === 'play'; k++) { a.step(NO_INPUT); a.ship.iframes = 9; for (const o of a.orbs) { const d = `${o.du},${o.dv}`; if (!way.has(o)) { way.set(o, d); n++; } expect(way.get(o)).toBe(d); } }
+    expect(n).toBeGreaterThan(5);
+  });
+});
+
+describe('the yard', () => {
+  it('waits for you, and offers three different hulks', () => {
+    const a = new Ascent(5); run(a, 600); expect(a.phase).toBe('dock'); expect(new Set(a.jobs.map((j) => j.hulk)).size).toBe(3); expect(a.jobs[0].prep).toBe('clean');
+    for (const j of offers(new Rng(9), 8)) { expect(PREPS[j.prep]).toBeTruthy(); expect(j.quota).toBeGreaterThan(0); expect(j.pay).toBeGreaterThan(0); }
+  });
+  it('fits, welds, swaps and mends grafts for scrap, and refuses what you cannot pay for', () => {
+    const a = new Ascent(1), find = (slot: number, kind: string, id?: string) => options(a, slot).find((o) => o.kind === kind && (!id || o.id === id))!;
+    a.scrap = 0; expect(buy(a, 0, find(0, 'fit', 'ram'))).toBe(false); expect(a.grafts[0]).toBeNull();
+    a.scrap = 5000; const ram = find(0, 'fit', 'ram'); expect(buy(a, 0, ram)).toBe(true); expect(a.grafts[0]!.id).toBe('ram'); expect(a.scrap).toBe(5000 - ram.cost);
+    expect(buy(a, 0, find(0, 'weld'))).toBe(true); expect(buy(a, 0, find(0, 'weld'))).toBe(true); expect(a.grafts[0]!.level).toBe(3); expect(buy(a, 0, find(0, 'weld'))).toBe(false);
+    a.grafts[0]!.hp = 1; expect(buy(a, 0, find(0, 'mend'))).toBe(true); expect(a.grafts[0]!.hp).toBe(a.grafts[0]!.max);
+    const cd = a.cooldown; expect(buy(a, 6, find(6, 'core', 'drive'))).toBe(true); expect(a.cooldown).toBeLessThan(cd); expect(buy(a, 6, find(6, 'core', 'armour'))).toBe(true); expect(a.hullMax).toBe(T.ship.hull + 1);
+    a.launch(); const had = a.scrap; expect(buy(a, 1, options(a, 1)[0])).toBe(false); expect(a.scrap).toBe(had);
+  });
+  it('pays in full with a bonus over quota, and by the ton under it', () => {
+    const j = { hulk: 'X', crew: 'Y', prep: 'clean', quota: 100, pay: 200 };
+    expect(settle(j, 100, 0)).toMatchObject({ pay: 200, bonus: 40 }); expect(settle(j, 50, 0)).toMatchObject({ pay: 60, bonus: 0 }); expect(settle(j, 9999, 0).bonus).toBe(100);
+  });
+  it('makes the crew report matter: a drained bulwark has half its engines, a nest more moths', () => {
+    const make = (prep: string) => { const a = new Ascent(4, 3); a.jobs[0].prep = prep; a.launch(); return a; };
+    expect(make('drained').islands[0].engines[0].max).toBe(T.bulwark.engineHp / 2); expect(make('nest').moths.length).toBeGreaterThan(make('clean').moths.length);
+  });
 });
 
 describe('the climb as a whole', () => {

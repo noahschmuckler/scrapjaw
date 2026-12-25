@@ -7,6 +7,7 @@
  */
 import { Rng } from '../sim/rng';
 import { GRAFTS, SLOTS, TUNE as T } from './tuning';
+import { Job, offers, settle, Slip } from './yard';
 
 export const N = 48;
 export const ROWS = 128;
@@ -40,7 +41,7 @@ export type Ev =
   | { t: 'engineHit'; u: number; v: number }
   | { t: 'bulwark'; u: number; v: number; w: number }
   | { t: 'round'; round: number }
-  | { t: 'go' | 'gate' | 'dead' }
+  | { t: 'go' | 'gate' | 'dead' | 'launch' | 'quota' }
   | { t: 'queen' | 'queenDie' | 'queenHit' | 'queenRoar'; u: number; v: number };
 
 export interface Island { id: number; c: number; w: number; row: number; engines: { u: number; hp: number; max: number; hurt: number }[]; alive: boolean }
@@ -56,7 +57,8 @@ export interface Pickup { u: number; v: number; h: number; kind: 'scrap' | 'cell
 export interface Graft { id: string; hp: number; max: number; level: number; cd: number }
 export interface Lamp { u: number; v: number; h: number; tu: number; tv: number; th: number; dwell: number; lock: number }
 export interface Queen { u: number; off: number; hp: number; max: number; t: number; act: number; actT: number; hurt: number; struck: number; dying: number; rise: number }
-export type Phase = 'intro' | 'play' | 'gate' | 'dead';
+/** dock: in the hangar, waiting on you. intro: flying out of it. */
+export type Phase = 'dock' | 'intro' | 'play' | 'gate' | 'dead';
 
 /** Shortest signed distance round the shaft from b to a. */
 export const du = (a: number, b: number): number => {
@@ -69,7 +71,7 @@ const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 export class Ascent {
   rng: Rng;
   frame = 0;
-  phase: Phase = 'intro';
+  phase: Phase = 'dock';
   phaseT = 0;
   round = 0;
   /** Altitude (cells) of the round's gate, and of the bottom of the flying area. */
@@ -109,6 +111,19 @@ export class Ascent {
   tonnage = 0;
   best = { chain: 0, drops: 0, moths: 0, eaten: 0 };
   events: Ev[] = [];
+  /** Money, the ship's own refits, the board, the contract being flown and what the last one paid. */
+  scrap = T.money.start;
+  core = { armour: 0, drive: 0, guns: 0 };
+  jobs: Job[] = [];
+  pick = 0;
+  slip: Slip | null = null;
+  /** Tonnage and scrap taken on this contract alone. */
+  tons = 0;
+  haul = 0;
+  /** Counts launches: the view rebuilds its scenery on each. */
+  flight = 0;
+  /** Which way the ship is slipping off a bulwark: -1, 0 or 1. */
+  slipping = 0;
 
   private dirty = 0;
   private blasts: { u: number; v: number; r: number; dmg: number; t: number }[] = [];
@@ -118,6 +133,8 @@ export class Ascent {
   constructor(seed: number, round = 1) {
     this.rng = new Rng(seed);
     this.grafts[1] = this.graft('vulcan');
+    // Joining the work late: the yard fronts you what a crew would have earned by now.
+    this.scrap += T.money.retry * (round - 1);
     this.startRound(round);
   }
 
@@ -127,6 +144,10 @@ export class Ascent {
   get bossRound(): boolean { return this.round % T.queen.every === 0; }
   /** 0 at the start of the round, 1 at the gate. */
   get progress(): number { return clamp(this.v / this.length, 0, 1); }
+  get job(): Job { return this.jobs[this.pick]; }
+  get hullMax(): number { return T.ship.hull + this.core.armour; }
+  get cooldown(): number { return Math.round(T.smash.cooldown * (1 - 0.14 * this.core.drive)); }
+  private prep(id: string): boolean { return this.job.prep === id; }
   has(id: string): Graft | null { return this.grafts.find((g) => g?.id === id) ?? null; }
   graft(id: string, level = 1): Graft { const hp = GRAFTS[id].hp; return { id, hp, max: hp, level, cd: 0 }; }
 
@@ -138,15 +159,15 @@ export class Ascent {
   get rows(): [number, number] { return [this.clearRow, this.genRow]; }
   set(c: number, r: number, m: number, hgt = 1): void {
     const i = this.idx(c, r);
-    this.mat[i] = m; this.hp[i] = HP[m]; this.hgt[i] = hgt; this.stamp++;
+    this.mat[i] = m; this.hp[i] = HP[m] * (m === Mat.Girder && this.prep('cut') ? 0.4 : 1); this.hgt[i] = hgt; this.stamp++;
   }
 
   // ------------------------------------------------------------------ rounds
 
   startRound(round: number): void {
     this.round = round;
-    this.phase = 'intro';
-    this.phaseT = 0;
+    this.phase = 'dock';
+    this.phaseT = 0; this.jobs = offers(this.rng, round); this.pick = 0; this.tons = 0; this.haul = 0; this.slipping = 0;
     this.length = T.round.length + T.round.perRound * Math.min(round - 1, 6);
     this.base = 0; this.climb = 0;
     this.mat.fill(0); this.hp.fill(0); this.stamp++;
@@ -155,8 +176,14 @@ export class Ascent {
     const s = this.ship;
     Object.assign(s, { u: 0, y: 5, vu: 0, vy: 0, dash: 0, shield: 0, cd: 0, charge: 0, hold: 0, iframes: 60, buffer: 0 });
     this.fallT = 260;
-    this.genTo(T.round.ahead);
     this.events.push({ t: 'round', round });
+  }
+  /** Take the chosen contract and leave the pad. */
+  launch(): void {
+    if (this.phase !== 'dock') return;
+    this.phase = 'intro'; this.phaseT = 0; this.flight++;
+    this.genTo(T.round.ahead);
+    this.events.push({ t: 'launch' });
   }
 
   private genTo(row: number): void {
@@ -191,7 +218,7 @@ export class Ascent {
       c += Math.floor(N / count) + g.int(5) - 2;
     }
     // Moths asleep on the hulks themselves, well outside the shaft.
-    for (let k = 0; k < 2 + Math.min(3, this.round); k++) if (g.chance(0.6)) this.perch(g.float() * N, v0 + g.range(0, 18), -0.55, -1, -1);
+    for (let k = 0; k < (this.prep('nest') ? 5 : 2) + Math.min(3, this.round); k++) if (g.chance(0.6)) this.perch(g.float() * N, v0 + g.range(0, 18), -0.55, -1, -1);
     this.nextIsle = v0 + 15 + g.int(6) - Math.min(4, this.round);
   }
 
@@ -199,7 +226,7 @@ export class Ascent {
     for (let k = -1; k <= w; k++) for (let r = 0; r < 3; r++) if (this.at(c + k, row + r)) return null;
     for (let k = 0; k < w; k++) for (let r = 0; r < 3; r++) this.set(c + k, row + r, Mat.Bulwark, 3);
     const engines = [];
-    for (let k = 1; k < w; k += 2) engines.push({ u: wrap(c + k), hp: T.bulwark.engineHp, max: T.bulwark.engineHp, hurt: 0 });
+    for (let k = 1; k < w; k += 2) { const hp = T.bulwark.engineHp * (this.prep('drained') ? 0.5 : 1); engines.push({ u: wrap(c + k), hp, max: hp, hurt: 0 }); }
     const isle: Island = { id: this.uid++, c: ((c % N) + N) % N, w, row, engines, alive: true };
     this.islands.push(isle);
     return isle;
@@ -217,7 +244,8 @@ export class Ascent {
       for (let k = lo; k <= hi; k++) {
         const edge = k === lo || k === hi, x = g.float();
         if (!edge && t > 0.35 && x < 0.16) continue;
-        const m = edge ? (x < 0.72 ? Mat.Girder : Mat.Plate) : x < 0.44 ? Mat.Plate : x < 0.68 ? Mat.Girder : x < 0.8 ? Mat.Window : x < 0.91 ? Mat.Crate : Mat.Tank;
+        const tank = this.prep('charges') ? 0.82 : 0.91, crate = this.prep('rich') ? 0.6 : 0.8;
+        const m = edge ? (x < 0.72 ? Mat.Girder : Mat.Plate) : x < 0.44 ? Mat.Plate : x < Math.min(0.68, crate) ? Mat.Girder : x < crate ? Mat.Window : x < tank ? Mat.Crate : Mat.Tank;
         const deep = 1 + (t < 0.7 && !edge ? 1 : 0) + (t < 0.45 && g.chance(0.35) ? 1 : 0);
         if (this.at(c + k, v0 + 3 + r)) continue;
         this.set(c + k, v0 + 3 + r, m, deep);
@@ -225,7 +253,7 @@ export class Ascent {
       }
     }
     this.prune(cells);
-    for (const [cc, r] of cells) if (this.at(cc, r) && !this.at(cc, r + 1) && g.chance(0.1 + 0.02 * this.round)) this.perch(cc + 0.5, r + 0.6, this.hgt[this.idx(cc, r)] - 0.3, r, cc);
+    for (const [cc, r] of cells) if (this.at(cc, r) && !this.at(cc, r + 1) && g.chance((this.prep('nest') ? 0.24 : 0.1) + 0.02 * this.round)) this.perch(cc + 0.5, r + 0.6, this.hgt[this.idx(cc, r)] - 0.3, r, cc);
   }
 
   /** Two bulwarks with a span of scaffold between them. */
@@ -297,6 +325,8 @@ export class Ascent {
     const g = this.rng;
     this.events.push({ t: 'break', u, v, h, mat: m, big });
     this.tonnage += MASS[m];
+    if (this.tons < this.job.quota && this.tons + MASS[m] >= this.job.quota) this.events.push({ t: 'quota' });
+    this.tons += MASS[m];
     this.addScore(10 * MASS[m]);
     this.link();
     if (m === Mat.Tank) this.blasts.push({ u, v, r: T.blast.tank, dmg: 7, t: 5 });
@@ -427,6 +457,7 @@ export class Ascent {
     this.events.length = 0;
     this.frame++;
     this.phaseT++;
+    if (this.phase === 'dock') { if (input.skip) this.launch(); return; }
     if (this.phase === 'intro') {
       if (this.phaseT >= T.round.intro || (input.skip && this.phaseT > 45)) {
         this.phase = 'play'; this.phaseT = 0;
@@ -436,13 +467,16 @@ export class Ascent {
     }
     if (this.phase === 'gate') {
       this.base += this.climb * DT * (1 + this.phaseT / 25);
-      if (this.phaseT >= T.round.outro) { this.ship.hull = Math.min(T.ship.hull, this.ship.hull + 1); this.startRound(this.round + 1); }
+      if (this.phaseT >= T.round.outro) {
+        const slip = settle(this.job, this.tons, this.haul); this.slip = slip; this.scrap += slip.pay + slip.bonus;
+        this.ship.hull = Math.min(this.hullMax, this.ship.hull + 1); this.startRound(this.round + 1);
+      }
       return;
     }
     const alive = this.phase === 'play';
     if (alive) {
       const stop = this.bossRound && this.base > this.length - 46 && !this.queenDown;
-      const want = stop ? 0 : Math.min(T.climb.max, T.climb.base + T.climb.perRound * (this.round - 1));
+      const want = stop ? 0 : Math.min(T.climb.max, T.climb.base + T.climb.perRound * (this.round - 1)) * (this.prep('rush') ? 1.25 : 1);
       this.climb += (want - this.climb) * 0.03;
       if (stop && !this.queen && this.climb < 1) this.summon();
       this.base += this.climb * DT;
@@ -519,12 +553,16 @@ export class Ascent {
         this.events.push({ t: 'bounce', u: s.u, v: this.v, charge: s.power });
         s.broke += 12;
       }
-      if (s.dash === 0) { s.cd = Math.max(sm.cdMin, sm.cooldown - Math.round(s.broke * sm.refund)); s.vu += s.dashU * 0.25; }
+      if (s.dash === 0) { s.cd = Math.max(sm.cdMin, this.cooldown - Math.round(s.broke * sm.refund)); s.vu += s.dashU * 0.25; }
     } else {
       const slow = s.charge > 0 ? 0.75 : 1;
-      s.vu += input.mx * T.ship.accel * slow * DT; s.vy += input.my * T.ship.accel * 0.8 * slow * DT;
+      this.slide(input.mx);
+      s.vu += input.mx * T.ship.accel * slow * (this.slipping && input.mx * this.slipping < 0 ? 0.25 : 1) * DT; s.vy += input.my * T.ship.accel * 0.8 * slow * DT;
       const drag = Math.exp(-T.ship.drag * DT); s.vu *= drag; s.vy *= drag;
       if (this.rampage > 0) { this.sweep(T.smash.radius + 0.5, 60, true); }
+      // What has come down onto the nose pushes the ship back first; otherwise it could not move sideways at all.
+      const push = () => { for (let k = 0; k < 60 && this.blocked(s.u, this.v) && s.y > 0.2; k++) s.y -= 0.05; };
+      push();
       const nu = wrap(s.u + s.vu * DT);
       if (!this.blocked(nu, this.v)) s.u = nu; else s.vu *= -0.2;
       let ny = s.y + s.vy * DT;
@@ -532,11 +570,23 @@ export class Ascent {
       ny = Math.max(1, ny);
       if (!this.blocked(s.u, this.base + ny)) s.y = ny; else s.vy = Math.min(0, s.vy);
       // The structure comes down on you as you climb: it pushes, and at the bottom of the screen it crushes.
-      let guard = 0;
-      while (this.blocked(s.u, this.v) && s.y > 0.2 && guard++ < 60) s.y -= 0.05;
+      push();
       if (this.blocked(s.u, this.v)) this.crush();
     }
     if (s.shield > 0 && --s.shield === 0) this.events.push({ t: 'smashEnd', u: s.u, v: this.v });
+  }
+
+  /** Nose up against a bulwark: ease the ship toward the nearer way round it, grinding through whatever scaffold is in the way. */
+  private slide(mx: number): void {
+    const s = this.ship, { hw, hl } = T.ship, top = this.v + hl;
+    const wall = (u: number) => { for (const x of [-hw, 0, hw]) for (const y of [0.1, 0.9, 1.8]) if (this.solid(u + x, top + y) === Mat.Bulwark) return true; return false; };
+    if (!wall(s.u)) { this.slipping = 0; return; }
+    if (!this.slipping) {
+      const way = (d: number) => { for (let k = 0.25; k < 13; k += 0.25) if (!wall(s.u + d * k)) return k; return 99; };
+      this.slipping = way(1) - mx * T.ship.slipBias <= way(-1) + mx * T.ship.slipBias ? 1 : -1;
+    }
+    s.vu += this.slipping * T.ship.slip * DT;
+    if (this.frame % 3 === 0) for (const y of [-hl, 0, hl]) { const c = Math.floor(wrap(s.u + this.slipping * (hw + 0.35))), r = Math.floor(this.v + y); if (this.at(c, r) !== Mat.Bulwark) this.hurtCell(c, r, 2); }
   }
 
   private crush(): void {
@@ -586,7 +636,7 @@ export class Ascent {
       this.bolts.push({ u: wrap(s.u + x), v: this.v + lead, du: side, dv: speed, life, dmg, kind, age: 0 });
     if ((s.fire -= fast) <= 0) {
       s.fire = T.gun.every;
-      add('gun', -0.32, 1, T.gun.dmg); add('gun', 0.32, 1, T.gun.dmg);
+      const dmg = T.gun.dmg * (1 + 0.4 * this.core.guns); add('gun', -0.32, 1, dmg); add('gun', 0.32, 1, dmg);
       this.events.push({ t: 'shot', kind: 'gun', u: s.u, v: this.v });
     }
     this.grafts.forEach((g, k) => {
@@ -823,7 +873,7 @@ export class Ascent {
     const s = this.ship, g = this.rng, F = T.fall;
     // The graveyard sheds: loose wreckage comes down the shaft from far above.
     if (this.phase === 'play' && !this.queen && --this.fallT <= 0) {
-      this.fallT = Math.max(70, F.every - F.perRound * this.round + g.int(120));
+      this.fallT = Math.max(70, F.every - F.perRound * this.round + g.int(120)) * (this.prep('cut') ? 0.55 : 1);
       const c = Math.floor(wrap(s.u + g.range(-7, 7))), cells: SlabCell[] = [], w = 1 + g.int(3), l = 1 + g.int(4);
       for (let r = 0; r < l; r++) for (let k = 0; k < w; k++) if (r + k === 0 || g.chance(0.75)) cells.push({ c: k, r, mat: g.chance(0.5) ? Mat.Plate : g.chance(0.5) ? Mat.Girder : Mat.Crate, hp: 4, hgt: 1 + g.int(2), key: g.int(9999) });
       this.slab(c, this.v + 78, cells, -F.start, true);
@@ -870,7 +920,7 @@ export class Ascent {
           this.events.push({ t: 'cell', u: p.u, v: p.v });
         } else {
           // Scrap mends: enough of it buys back a graft's lost hit point.
-          this.addScore(15); this.mend += 1;
+          this.addScore(15); this.mend += 1; this.scrap += T.money.scrap; this.haul += T.money.scrap;
           if (this.mend >= T.pickup.mend) { this.mend = 0; const w = this.grafts.filter((q) => q && q.hp < q.max).sort((a, b) => a!.hp - b!.hp)[0]; if (w) w.hp++; }
           this.events.push({ t: 'scrap', u: p.u, v: p.v });
         }
