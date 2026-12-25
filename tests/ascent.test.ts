@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { Ascent, du, Mat, N, NO_INPUT, R } from '../src/ascent/sim';
+import { TUNE as T } from '../src/ascent/tuning';
+import { fly } from '../scripts/ascent';
+
+/** A round already under way, with an empty shaft unless told otherwise. */
+const playing = (seed = 1, clear = true): Ascent => {
+  const a = new Ascent(seed);
+  while (a.phase === 'intro') a.step({ ...NO_INPUT, skip: true });
+  if (clear) { a.mat.fill(0); a.islands = []; a.moths = []; }
+  return a;
+};
+const run = (a: Ascent, n: number, input = {}) => { const seen: string[] = []; for (let k = 0; k < n; k++) { a.step({ ...NO_INPUT, ...input }); seen.push(...a.events.map((e) => e.t)); } return seen; };
+const tapSmash = (a: Ascent) => { a.step({ ...NO_INPUT, smash: true }); a.step(NO_INPUT); };
+const orbOn = (a: Ascent) => a.orbs.push({ u: a.ship.u, v: a.v, h: 1, du: 0, dv: a.climb, age: 9 });
+
+describe('the shaft', () => {
+  it('wraps: lane distance goes the short way round', () => {
+    expect(du(1, N - 1)).toBe(2);
+    expect(du(N - 1, 1)).toBe(-2);
+    expect(R * Math.PI * 2).toBeCloseTo(N);
+  });
+  it('starts each round with a skippable climb away from the planet, then goes up only', () => {
+    const a = new Ascent(3);
+    expect(a.phase).toBe('intro');
+    run(a, T.round.intro + 1);
+    expect(a.phase).toBe('play');
+    const v = a.base; run(a, 120); expect(a.base).toBeGreaterThan(v + 5);
+  });
+  it('is deterministic', () => {
+    const [x, y] = [fly(11, 1), fly(11, 1)];
+    expect(x.a.score).toBe(y.a.score);
+    expect(x.frames).toBe(y.frames);
+  });
+});
+
+describe('smash', () => {
+  it('nothing hurts you while the shield is up, and something does when it is not', () => {
+    const a = playing(); run(a, 90); tapSmash(a);
+    expect(a.shielded).toBe(true);
+    const worn = a.grafts[1]!.hp;
+    for (let k = 0; a.ship.shield > 1 && k < 60; k++) { expect(a.hit()).toBe(false); a.step(NO_INPUT); }
+    expect(a.grafts[1]!.hp).toBe(worn);
+    run(a, 80); a.ship.iframes = 0;
+    expect(a.shielded).toBe(false);
+    orbOn(a); expect(run(a, 2)).toContain('hit');
+  });
+  it('eats shots, and they feed the Rampage meter', () => {
+    const a = playing(); run(a, 90); tapSmash(a); const m = a.meter;
+    for (let k = 0; k < 5; k++) orbOn(a);
+    expect(run(a, 1).filter((t) => t === 'eat')).toHaveLength(5);
+    expect(a.meter).toBe(m + 5 * T.meter.perOrb);
+  });
+  it('charging makes it longer and wider', () => {
+    const a = playing(); run(a, 90); tapSmash(a); const quick = { d: a.ship.dashMax, r: a.ship.shieldR };
+    run(a, 120); run(a, 70, { smash: true }); a.step(NO_INPUT);
+    expect(a.ship.dashMax).toBeGreaterThan(quick.d); expect(a.ship.shieldR).toBeGreaterThan(quick.r);
+  });
+  it('bursts scaffold but bounces off a bulwark and dents its engines', () => {
+    const a = playing(); run(a, 90); const s = a.ship, c = Math.floor(s.u), r = Math.floor(a.v) + 7;
+    (a as unknown as { bulwark(c: number, w: number, r: number): unknown }).bulwark(c - 1, 4, r);
+    for (let k = -1; k < 3; k++) a.set(c + k, r + 3, Mat.Girder);
+    const hp = a.islands[0].engines.reduce((n, e) => n + e.hp, 0); tapSmash(a); const seen = run(a, 25);
+    expect(seen).toContain('bounce'); expect(a.at(c, r)).toBe(Mat.Bulwark);
+    expect(a.islands[0].engines.reduce((n, e) => n + e.hp, 0)).toBeLessThan(hp);
+  });
+});
+
+describe('bulwarks', () => {
+  const built = () => {
+    const a = playing(); const r = 60, isle = (a as unknown as { bulwark(c: number, w: number, r: number): { engines: { hp: number; u: number }[] } }).bulwark(10, 4, r);
+    for (let y = 0; y < 5; y++) for (let c = 10; c < 14; c++) a.set(c, r + 3 + y, Mat.Plate);
+    return { a, r, isle };
+  };
+  it('cannot be broken', () => { const { a, r } = built(); expect(a.hurtCell(11, r, 1e6)).toBe(false); expect(a.at(11, r)).toBe(Mat.Bulwark); });
+  it('hold what is built on them; cut off, it falls toward you', () => {
+    const { a, r } = built(); a.collapse(); expect(a.slabs).toHaveLength(0);
+    for (let c = 10; c < 14; c++) a.hurtCell(c, r + 3, 99);
+    expect(run(a, 5)).toContain('slab'); const s = a.slabs.find((x) => !x.faller)!, v = s.v; run(a, 20); expect(s.v).toBeLessThan(v);
+  });
+  it('come down whole when the last hover engine dies', () => {
+    const { a, isle } = built(); const kill = (u: number) => (a as unknown as { hurtEngines(u: number, v: number, r: number, d: number): boolean }).hurtEngines(u, 59.6, 0, 999);
+    kill(isle.engines[0].u); expect(a.islands[0].alive).toBe(true);
+    kill(isle.engines[1].u); expect(a.best.drops).toBe(1); expect(run(a, 4)).toContain('slab');
+    expect(a.slabs.some((s) => s.cells.some((c) => c.mat === Mat.Bulwark) && s.cells.some((c) => c.mat === Mat.Plate))).toBe(true);
+  });
+});
+
+describe('moths', () => {
+  const sleeper = (ahead: number, off = 12) => { const a = playing(); a.lamps.forEach((l) => { l.dwell = 9999; l.tv = l.v = a.v + 50; }); (a as unknown as { perch(u: number, v: number, h: number, p: number, c: number): void }).perch(a.ship.u + off, a.v + ahead, 0.5, -1, -1); return { a, m: a.moths[0] }; };
+  it('sleep until something wakes them', () => { const { a, m } = sleeper(70); run(a, 60); expect(m.state).toBe('sleep'); expect(a.orbs).toHaveLength(0); });
+  it('stir when a searchlight rests on them, then hunt and shoot', () => {
+    const { a, m } = sleeper(26); a.lamps[0].u = a.lamps[0].tu = m.u; a.lamps[0].v = a.lamps[0].tv = m.v; const seen = run(a, T.moth.litFrames + T.moth.wakeFrames + 4);
+    expect(seen).toContain('wake'); expect(m.state).toBe('hunt'); expect(run(a, 260)).toContain('mothShot');
+  });
+  it('wake when their perch is shot away', () => { const { a, m } = sleeper(40); a.set(5, 40, Mat.Girder); m.perch = 40; m.perchC = 5; run(a, 2); expect(m.state).toBe('sleep'); a.hurtCell(5, 40, 99); run(a, 1); expect(m.state).toBe('wake'); });
+});
+
+describe('the climb as a whole', () => {
+  it('a simple pilot clears three rounds, boss included, on several seeds', () => {
+    for (const seed of [1, 2, 3]) { const { a, n } = fly(seed, 3); expect(a.round, `seed ${seed}`).toBe(4); expect(n.gate).toBe(3); expect(n.queenDie).toBe(1); expect(n.bulwark).toBeGreaterThan(0); }
+  });
+  it('a ship nobody flies is lost', () => {
+    const a = playing(4, false); for (let k = 0; k < 60 * 240 && a.phase !== 'dead'; k++) a.step(NO_INPUT);
+    expect(a.phase).toBe('dead');
+  });
+});

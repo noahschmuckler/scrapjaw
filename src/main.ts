@@ -238,6 +238,33 @@ const tell = (cards: string[]): void => {
   ui.page = 0;
   setScreen('story');
 };
+/** SND cycles: everything, effects only, silence. */
+const cycleSound = (): void => {
+  if (!sfx.muted && music.on) music.on = false;
+  else if (!sfx.muted) sfx.muted = true;
+  else (sfx.muted = false), (music.on = true);
+};
+/** ASCENT, the 3D mode, runs over the top of this page; the 2D game holds still underneath. */
+let ascent: import('./ascent/main').Handle | null = null;
+let boarding = false;
+const openAscent = async (seed?: number, round?: number): Promise<void> => {
+  if (ascent || boarding) return;
+  boarding = true;
+  try {
+    const { launch } = await import('./ascent/main');
+    ascent = launch({
+      music, graph: () => sfx.graph, unlock: () => input.onGesture(), muted: () => sfx.muted, seed, round, touch: matchMedia('(pointer: coarse)').matches,
+      sound: () => (sfx.muted ? 'OFF' : music.on ? 'ON' : 'EFFECTS ONLY'), cycleSound,
+      onExit: () => { ascent = null; delete (window as unknown as Record<string, unknown>).ascent; last = performance.now(); acc = 0; save(); },
+    });
+    (window as unknown as Record<string, unknown>).ascent = ascent;
+  } catch (e) {
+    console.error(e);
+    fx.banner = { text: 'ASCENT NEEDS WEBGL', sub: 'THIS BROWSER WOULD NOT START THE 3D VIEW', life: 200 };
+  } finally {
+    boarding = false;
+  }
+};
 /** A tap or key on one of the campaign / title screens. */
 const uiTap = (id: string): void => {
   const sc = ui.screen;
@@ -247,7 +274,7 @@ const uiTap = (id: string): void => {
     const back: Partial<Record<Screen, string>> = { how: 'back', brief: 'back', hangar: 'title', pause: 'resume', leave: 'stay' };
     if (k === 'enter' || k === ' ') id = primary[sc] ?? '';
     else if (k === 'escape') id = back[sc] ?? '';
-    else if (sc === 'title' && k >= '1' && k <= '4') id = ['campaign', 'endless', 'lab', 'how'][Number(k) - 1];
+    else if (sc === 'title' && k >= '1' && k <= '5') id = ['campaign', 'ascent', 'endless', 'lab', 'how'][Number(k) - 1];
     else if (sc === 'hangar' && k === 'tab') id = 'tab:' + (ui.tab === 'missions' ? 'workshop' : 'missions');
     else if (sc === 'hangar' && ui.tab === 'missions' && (k === 'arrowdown' || k === 's')) id = 'mis:' + Math.min(C.missionCount - 1, ui.sel + 1);
     else if (sc === 'hangar' && ui.tab === 'missions' && (k === 'arrowup' || k === 'w')) id = 'mis:' + Math.max(0, ui.sel - 1);
@@ -265,7 +292,8 @@ const uiTap = (id: string): void => {
       lab.running = false;
       setScreen('');
       restart();
-    } else if (kind === 'lab') (setScreen(''), setLab(true));
+    } else if (kind === 'ascent') void openAscent();
+    else if (kind === 'lab') (setScreen(''), setLab(true));
     else if (kind === 'how') setScreen('how');
   } else if (sc === 'how') setScreen('title');
   else if (sc === 'story') {
@@ -315,9 +343,7 @@ const setHangar = (open: boolean): void => {
 input.onToggle = (id) => {
   if (id === 'dbg') dbg.on = !dbg.on;
   else if (id === 'ship') mode === 'campaign' ? setScreen('pause') : setHangar(true);
-  else if (!sfx.muted && music.on) music.on = false; // SND cycles: everything, effects only, silence
-  else if (!sfx.muted) sfx.muted = true;
-  else (sfx.muted = false), (music.on = true);
+  else cycleSound();
 };
 input.onPanel = (id) => {
   if (ui.screen) return uiTap(id);
@@ -382,6 +408,9 @@ begin();
 if (location.hash === '#lab') setLab(true);
 else if (m || location.hash === '#run') mode = 'endless';
 else setScreen('title');
+// "#ascent" opens the 3D mode; "#ascent-3" its third round; "#ascent-3-42" that round with seed 42.
+const climbTo = /^#ascent(?:-(\d+))?(?:-(\d+))?$/.exec(location.hash);
+if (climbTo) void openAscent(climbTo[2] ? Number(climbTo[2]) : undefined, climbTo[1] ? Number(climbTo[1]) : undefined);
 window.addEventListener('pagehide', saveCamp);
 window.addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => document.hidden && save());
@@ -391,6 +420,11 @@ let last = performance.now();
 let acc = 0;
 
 function frame(now: number): void {
+  if (ascent) {
+    last = now;
+    requestAnimationFrame(frame);
+    return;
+  }
   const dt = Math.min(100, now - last);
   last = now;
   acc += dt;

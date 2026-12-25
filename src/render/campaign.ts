@@ -83,7 +83,7 @@ export function uiRects(ui: Ui, s: C.Save): Rect[] {
   const wide = (id: string, y: number, h = 26) => out.push({ id, x: 45, y, w: 180, h });
   switch (ui.screen) {
     case 'title':
-      wide('campaign', 190, 30), wide('endless', 230), wide('lab', 264), wide('how', 298);
+      wide('campaign', 190, 30), wide('ascent', 228, 30), wide('endless', 266), wide('lab', 300), wide('how', 334);
       break;
     case 'how':
       wide('back', 430);
@@ -194,10 +194,11 @@ export function drawUi(r: Renderer, ui: Ui, s: C.Save, touch: boolean, t: number
     r.text('A SALVAGE SHOOTER ABOUT OWING MONEY', mid, 144, '#949db5', 'center');
     const fresh = s.done.length === 0 && !s.intro;
     btn('campaign', fresh ? 'NEW CAMPAIGN' : C.finished(s) ? 'CAMPAIGN (OPEN CONTRACTS)' : 'CONTINUE CAMPAIGN', '#ffb347', '#ffb347', fresh ? 'START WITH A JUNK RAM AND A DEBT' : C.finished(s) ? `JOBS DONE ${s.jobs}   OWED ${s.debt}` : `MISSION ${Math.min(s.done.length + 1, C.MISSIONS.length)} OF ${C.MISSIONS.length}   OWED ${s.debt}`);
+    btn('ascent', 'ASCENT 3D', '#ffffff', '#ffffff', 'NEW: CLIMB THE WRECKAGE FROM THE INSIDE');
     btn('endless', 'ENDLESS RUN', '#5ef2ff', '#5ef2ff', 'ONE SHIP, GRAFTS BOLT ON AS YOU FIND THEM');
     btn('lab', 'BOSS LAB', '#ff2e6c', '#ff7aa8', 'PICK A LOADOUT, PICK A BOSS');
     btn('how', 'HOW TO PLAY', '#4b5676', '#c6cbd9');
-    if (!touch) r.text('1 CAMPAIGN   2 ENDLESS   3 BOSS LAB   4 HOW TO PLAY', mid, 340, '#6b7694', 'center');
+    if (!touch) r.text('1 CAMPAIGN  2 ASCENT  3 ENDLESS  4 BOSS LAB  5 HOW TO PLAY', mid, 374, '#6b7694', 'center');
     return;
   }
   if (ui.screen === 'how') {

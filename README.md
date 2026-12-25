@@ -38,6 +38,25 @@ You are a dead debtor stored in a ship Core, bought at auction by THE TALLY to d
 - Tunables: `tuning.campaign` (hull, fuse and tune costs, site clock and goal per chapter), `tuning.boss.ratePerThreat` / `rateMin` / `reserveMax`, each boss's `hpPerThreat`, `tuning.run.siteWaveStages` / `siteWaveQuicken`. Contracts and story text are in `src/game/campaign.ts`.
 - `npx tsx scripts/campaign.ts [seed] [tries]` flies the whole campaign with the test bot.
 
+### Ascent 3D
+
+`ASCENT 3D` on the title screen (or `#ascent`, `#ascent-3` for round 3, `#ascent-3-42` for round 3 with seed 42).
+Scrapjaw's playfield rolled into a shaft, seen from inside, climbing away from a planet through a graveyard of dead ships.
+
+- **Up is up.** Every round opens looking back down at the planet, with wreckage falling past and burning up, before the camera
+  swings round to look up the shaft. Whatever comes loose above you therefore falls toward you.
+- **Bulwarks** (yellow and graphite, on hover engines) cannot be broken. Everything rusty is built on them. Shoot out the engines
+  underneath and the whole structure comes down. Cut a piece off its bulwark and that piece comes down.
+- **Smash** raises a sphere of plates round the ship. While you can see it, nothing hurts you: it breaks what it touches and eats
+  shots, which feed the Rampage meter. The white ring is how long it has left. The plates flying apart mean you are exposed again.
+- **Moths** sleep on the hulks with their wing lights blinking. Your searchlights, your nearness, or losing their perch wakes them.
+- Every third round ends with the Lantern Queen, who sleeps in front of the gate.
+
+The rules are in `src/ascent/sim.ts` (pure and seeded, tested in `tests/ascent.test.ts`), every number worth turning in
+`src/ascent/tuning.ts`, and the picture in `src/ascent/view/`: all models, surfaces and lights are built in code, with no asset files.
+`npx tsx scripts/ascent.ts 1-4 6` flies seeds 1 to 4 through six rounds with a simple pilot and prints how it went.
+On a phone it starts at medium picture quality and steps down by itself if the frame rate drops.
+
 ## Controls
 
 | Action | Touch | Keyboard | Gamepad |
