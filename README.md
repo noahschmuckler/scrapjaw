@@ -45,7 +45,9 @@ Scrapjaw's playfield rolled into a shaft, seen from inside, climbing away from a
 
 - **Anvil Reach.** Between rounds the ship stands on a pad inside a drum hangar while its crew works on it. FIT THE SHIP spends
   scrap on grafts (fit, weld, swap, mend) and on the hull (plates, Smash recharge, nose cannon); tap the part on the ship or its
-  slot. PICK A HULK offers three contracts. LAUNCH flies you out past the station.
+  slot. What you fit is what you fly: nothing found in flight adds or swaps a graft (rich finds are heaps of scrap), and none
+  can be torn off. A graft soaks a few hits; worn out, it stays on and works but soaks no more until scrap or the yard mends it.
+  PICK A HULK offers three contracts. LAUNCH flies you out past the station.
 - **Contracts.** A deep crew has walked each hulk first and prepped it for stripping. You make the last pass, against a tonnage
   quota. Their report changes the climb: spars already cut, charges left in, a nest found, bulwarks drained and so on. Meeting the
   quota pays in full plus a bonus; missing it pays by the ton. The list is `PREPS` in `src/ascent/yard.ts`.
@@ -58,7 +60,7 @@ Scrapjaw's playfield rolled into a shaft, seen from inside, climbing away from a
   through what it touches and eats shots, which feed the Rampage meter. The white ring is how long it has left. When the plates
   hinge open and you see the ship, you are exposed again. Charged it glows orange; in a Rampage it stays shut and turns gold.
 - **Shots and salvage.** Enemy shots are round, red and spiked, are aimed once and never turn. Scrap (gold nuts) and cells (green
-  cans) do not glow, and trail a line to the ship when the magnet has them. A loose graft sits in square corner brackets.
+  cans) do not glow, and trail a line to the ship when the magnet has them.
 - **Moths** sleep on the hulks with their wing lights blinking. Your searchlights, your nearness, or losing their perch wakes them.
 - Every third round ends with the Lantern Queen, who sleeps in front of the gate.
 

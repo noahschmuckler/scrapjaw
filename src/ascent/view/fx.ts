@@ -103,12 +103,12 @@ export class Shield {
  * against anything. Shots are round, red and spiked, with a white heart. A loose graft sits in square corners of its own
  * colour; scrap and cells are plain gold and green metal, and do not glow.
  */
-export function markMaterial(shot: boolean): THREE.ShaderMaterial {
+export function markMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: CLOCK },
     vertexShader: 'varying vec2 q;varying vec3 c;void main(){q=position.xy*2.;c=instanceColor;vec4 m=viewMatrix*modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.);m.xy+=position.xy*length(instanceMatrix[0].xyz);m.z+=.35;gl_Position=projectionMatrix*m;}',
-    fragmentShader: shot ? `uniform float t;varying vec2 q;varying vec3 c;void main(){float r=length(q),a=atan(q.y,q.x)+t*5.;float sp=.54+.26*pow(abs(cos(a*3.)),9.);if(r>1.)discard;
+    fragmentShader: `uniform float t;varying vec2 q;varying vec3 c;void main(){float r=length(q),a=atan(q.y,q.x)+t*5.;float sp=.54+.26*pow(abs(cos(a*3.)),9.);if(r>1.)discard;
 float body=1.-smoothstep(sp-.04,sp+.02,r),core=1.-smoothstep(.26,.34,r);vec3 o=mix(vec3(.9,.03,.05),vec3(1.,.36,.12),smoothstep(.6,.3,r));o=mix(o,vec3(1.35,1.25,1.05),core);
-float dark=(1.-smoothstep(sp+.06,1.,r))*.85;gl_FragColor=vec4(o*body*c.r,max(body,dark)*c.g);}` : `varying vec2 q;varying vec3 c;void main(){vec2 a=abs(q);float e=max(a.x,a.y),n=min(a.x,a.y);if(e>.96)discard;float edge=step(.74,e)*step(.34,n);float rim=step(.62,e)*step(.24,n);if(rim<.5)discard;gl_FragColor=vec4(c*edge,edge>.5?.95:.6);}` });
+float dark=(1.-smoothstep(sp+.06,1.,r))*.85;gl_FragColor=vec4(o*body*c.r,max(body,dark)*c.g);}` });
 }
 
 // ------------------------------------------------------------------ lane grid

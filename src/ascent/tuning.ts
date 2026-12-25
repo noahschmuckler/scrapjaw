@@ -20,12 +20,13 @@ export const TUNE = {
   meter: { max: 70, perCell: 2, perOrb: 1, frames: 420 },
   chain: { frames: 150 },
   blast: { tank: 2.7, mortar: 2.4 },
-  bulwark: { engineHp: 34, score: 2500, graft: 0.4 },
-  moth: { hp: 4, lunaHp: 22, lunaGraft: 0.4, awake: 3, near: 30, litFrames: 40, wakeFrames: 64, speed: 8, every: 100, dive: 20, graft: 0.035 },
+  bulwark: { engineHp: 34, score: 2500, heap: 0.4 },
+  moth: { hp: 4, lunaHp: 22, lunaHeap: 0.4, awake: 3, near: 30, litFrames: 40, wakeFrames: 64, speed: 8, every: 100, dive: 20, heap: 0.035 },
   orb: { speed: 13 },
   queen: { every: 3, hp: 460, perRound: 170, smash: 16 },
   fall: { gravity: 15, max: 21, start: 8, every: 230, perRound: 14 },
-  pickup: { reach: 4.2, fall: 2.4, mend: 14, crateGraft: 0.05 },
+  /** heap: pieces of scrap in a rich find; the chances of one are crateHeap, bulwark.heap, moth.heap and moth.lunaHeap. */
+  pickup: { reach: 4.2, fall: 2.4, mend: 14, crateHeap: 0.05, heap: 7 },
   round: { length: 285, perRound: 25, quiet: 26, ahead: 92, exit: 300, intro: 640, outro: 130 },
 };
 
@@ -34,7 +35,7 @@ export const SLOTS: { kind: SlotKind; x: number; y: number; label: string }[] = 
   { kind: 'nose', x: 0, y: 0.95, label: 'N' }, { kind: 'wing', x: -0.95, y: 0, label: 'W' }, { kind: 'wing', x: 0.95, y: 0, label: 'W' },
   { kind: 'flank', x: -0.6, y: -0.5, label: 'F' }, { kind: 'flank', x: 0.6, y: -0.5, label: 'F' }, { kind: 'aft', x: 0, y: -0.9, label: 'A' },
 ];
-/** The grafts that made the climb: hp is how many hits each one soaks before it tears off. */
+/** The grafts that made the climb: hp is how many hits each one soaks. At 0 it stays on and works, but soaks no more until mended. */
 export const GRAFTS: Record<string, { name: string; slot: SlotKind; hp: number; color: number; text: string }> = {
   vulcan: { name: 'VULCAN POD', slot: 'wing', hp: 3, color: 0x5ef2ff, text: 'RAPID STREAM' },
   saw: { name: 'SAW WING', slot: 'wing', hp: 4, color: 0xff7aa8, text: 'SHREDS WHAT IT TOUCHES' },

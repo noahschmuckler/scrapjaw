@@ -72,8 +72,7 @@ export class Boom {
         case 'mothShot': if ((g = this.ok('ms', 0.05))) { this.tone(g, 'square', 500, 1100, 0.09, 0.04); } break;
         case 'mothDie': if ((g = this.ok('md', 0.05))) { this.hiss(g, 'lowpass', 3200, 200, 0.3, 0.22); this.tone(g, 'sawtooth', 700, 70, 0.28, 0.07); } break;
         case 'hit': if ((g = this.ok('hit', 0.1))) { this.tone(g, 'sawtooth', 210, 40, 0.5, 0.24); this.hiss(g, 'lowpass', 1500, 90, 0.45, 0.36); this.tone(g, 'square', 95, 60, 0.3, 0.12, 0.05); } break;
-        case 'graft': if ((g = this.ok('gr', 0.05))) [330, 495, 660, 990].forEach((f, k) => this.tone(g!, 'triangle', f, f, 0.16, 0.08, k * 0.05)); break;
-        case 'graftBreak': if ((g = this.ok('gb', 0.05))) { this.tone(g, 'square', 420, 60, 0.4, 0.12); this.hiss(g, 'bandpass', 1800, 300, 0.35, 0.2); } break;
+        case 'graftSpent': if ((g = this.ok('gb', 0.05))) { this.tone(g, 'square', 420, 60, 0.4, 0.12); this.hiss(g, 'bandpass', 1800, 300, 0.35, 0.2); } break;
         case 'scrap': if ((g = this.ok('scr', 0.03))) this.tone(g, 'square', 1200 + Math.random() * 300, 1700, 0.035, 0.016); break;
         case 'cell': if ((g = this.ok('cel', 0.03))) this.tone(g, 'sine', 880, 1500, 0.06, 0.035); break;
         case 'engine': if ((g = this.ok('eng', 0.05))) { this.tone(g, 'sawtooth', 620, 30, 0.9, 0.16); this.hiss(g, 'lowpass', 2600, 80, 0.7, 0.3); } break;

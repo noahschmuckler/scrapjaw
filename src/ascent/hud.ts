@@ -31,8 +31,8 @@ export class Hud {
     for (const e of list) {
       if (e.t === 'smashReady') this.readyT = 26; else if (e.t === 'hit') this.hitT = 40;
       else if (e.t === 'smash') this.seen.smash++; else if (e.t === 'engine') this.seen.engine++;
-      else if (e.t === 'bulwark') this.pop('BULWARK DOWN', '+' + num(T.bulwark.score * a.mult), '#ffb347'); else if (e.t === 'graft') this.pop(GRAFTS[e.id].name + (e.level > 1 ? ' +' + (e.level - 1) : ''), GRAFTS[e.id].text, hex(GRAFTS[e.id].color));
-      else if (e.t === 'graftBreak') this.pop(GRAFTS[e.id].name + ' LOST', '', '#ff5a6e'); else if (e.t === 'rampage') this.pop('RAMPAGE', 'SHIELD LOCKED ON', '#ffd24a'); else if (e.t === 'queen') this.pop('THE LANTERN QUEEN', 'SHE FEEDS ON WHAT YOU WAKE', '#ff5ab0');
+      else if (e.t === 'bulwark') this.pop('BULWARK DOWN', '+' + num(T.bulwark.score * a.mult), '#ffb347');
+      else if (e.t === 'graftSpent') this.pop(GRAFTS[e.id].name + ' WORN', 'STILL WORKS. STOPS NO MORE HITS.', '#ff5a6e'); else if (e.t === 'rampage') this.pop('RAMPAGE', 'SHIELD LOCKED ON', '#ffd24a'); else if (e.t === 'queen') this.pop('THE LANTERN QUEEN', 'SHE FEEDS ON WHAT YOU WAKE', '#ff5ab0');
       else if (e.t === 'queenDie') this.pop('LANTERN OUT', '', '#ff5ab0'); else if (e.t === 'go') this.pop('CLIMB', '', '#ffffff'); else if (e.t === 'quota') this.pop('QUOTA MET', 'THE REST IS BONUS', '#7df29a');
     }
   }

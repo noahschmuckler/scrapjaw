@@ -3,7 +3,7 @@ import { Ascent, du, Mat, N, NO_INPUT, R } from '../src/ascent/sim';
 import { TUNE as T } from '../src/ascent/tuning';
 import { buy, offers, options, PREPS, settle } from '../src/ascent/yard';
 import { Rng } from '../src/sim/rng';
-import { fly } from '../scripts/ascent';
+import { fly, pilot } from '../scripts/ascent';
 
 /** A round already under way, with an empty shaft unless told otherwise. */
 const playing = (seed = 1, clear = true): Ascent => {
@@ -138,6 +138,25 @@ describe('the yard', () => {
   it('makes the crew report matter: a drained bulwark has half its engines, a nest more moths', () => {
     const make = (prep: string) => { const a = new Ascent(4, 3); a.jobs[0].prep = prep; a.launch(); return a; };
     expect(make('drained').islands[0].engines[0].max).toBe(T.bulwark.engineHp / 2); expect(make('nest').moths.length).toBeGreaterThan(make('clean').moths.length);
+  });
+});
+
+describe('the build', () => {
+  it('leaves the yard and comes home the same, whatever was flown through', () => {
+    for (const seed of [1, 2, 3]) {
+      const a = new Ascent(seed); a.scrap = 9999;
+      for (const [slot, id] of [[0, 'ram'], [2, 'saw'], [5, 'plate']] as const) buy(a, slot, options(a, slot).find((o) => o.id === id)!);
+      const sig = () => a.grafts.map((g) => g && g.id + g.level).join(), left = sig();
+      for (let k = 0; k < 60 * 200 && a.round === 1 && a.phase !== 'dead'; k++) { a.step(pilot(a)); expect(sig()).toBe(left); }
+      expect(a.round).toBe(2); expect(a.haul + a.scrap).toBeGreaterThan(0);
+    }
+  });
+  it('worn-out grafts stay on and keep firing, and then the hull takes the hits', () => {
+    const a = playing(); const pod = a.grafts[1]!, seen: string[] = [];
+    for (let k = 0; k < pod.max; k++) { a.ship.iframes = 0; expect(a.hit()).toBe(true); seen.push(...a.events.map((e) => e.t)); }
+    expect(seen).toContain('graftSpent'); expect(a.grafts[1]).toBe(pod); expect(pod.hp).toBe(0); expect(a.ship.hull).toBe(T.ship.hull);
+    a.step({ ...NO_INPUT, fire: true }); for (let k = 0; k < 12; k++) a.step({ ...NO_INPUT, fire: true }); expect(a.bolts.some((b) => b.kind === 'vulcan')).toBe(true);
+    a.ship.iframes = 0; a.hit(); expect(a.ship.hull).toBe(T.ship.hull - 1);
   });
 });
 

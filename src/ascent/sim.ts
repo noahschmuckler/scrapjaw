@@ -34,7 +34,7 @@ export type Ev =
   | { t: 'wake' | 'mothShot'; u: number; v: number; h: number }
   | { t: 'mothDie'; u: number; v: number; h: number; luna: boolean }
   | { t: 'hit'; u: number; v: number; graft: string }
-  | { t: 'graftBreak' | 'graft'; u: number; v: number; id: string; level: number }
+  | { t: 'graftSpent'; u: number; v: number; id: string }
   | { t: 'scrap' | 'cell'; u: number; v: number }
   | { t: 'slab'; u: number; v: number; n: number }
   | { t: 'engine'; u: number; v: number; left: number }
@@ -53,7 +53,7 @@ export interface Moth {
 }
 export interface Bolt { u: number; v: number; du: number; dv: number; life: number; dmg: number; kind: 'gun' | 'vulcan' | 'scatter' | 'mortar'; age: number }
 export interface Orb { u: number; v: number; h: number; du: number; dv: number; age: number }
-export interface Pickup { u: number; v: number; h: number; kind: 'scrap' | 'cell' | 'graft'; id: string; t: number; pull: number }
+export interface Pickup { u: number; v: number; h: number; kind: 'scrap' | 'cell'; t: number; pull: number }
 export interface Graft { id: string; hp: number; max: number; level: number; cd: number }
 export interface Lamp { u: number; v: number; h: number; tu: number; tv: number; th: number; dwell: number; lock: number }
 export interface Queen { u: number; off: number; hp: number; max: number; t: number; act: number; actT: number; hurt: number; struck: number; dying: number; rise: number }
@@ -331,14 +331,15 @@ export class Ascent {
     this.link();
     if (m === Mat.Tank) this.blasts.push({ u, v, r: T.blast.tank, dmg: 7, t: 5 });
     if (this.pickups.length > 90) return;
-    if (m === Mat.Crate) { for (let k = 0; k < 3; k++) this.drop('scrap', u, v); if (g.chance(T.pickup.crateGraft)) this.drop('graft', u, v); else if (g.chance(0.4)) this.drop('cell', u, v); }
+    if (m === Mat.Crate) { for (let k = 0; k < 3; k++) this.drop('scrap', u, v); if (g.chance(T.pickup.crateHeap)) this.heap(u, v); else if (g.chance(0.4)) this.drop('cell', u, v); }
     else if (g.chance(0.22)) this.drop(g.chance(0.3) ? 'cell' : 'scrap', u, v);
   }
 
-  drop(kind: Pickup['kind'], u: number, v: number, id = ''): void {
+  /** The good stuff: a heap of scrap. Grafts are never found in flight; the yard fits them, and what it fits is what you fly. */
+  private heap(u: number, v: number): void { for (let k = 0; k < T.pickup.heap; k++) this.drop('scrap', u, v); }
+  drop(kind: Pickup['kind'], u: number, v: number): void {
     const g = this.rng;
-    if (kind === 'graft' && !id) { const all = Object.keys(GRAFTS); id = all[g.int(all.length)]; }
-    this.pickups.push({ u: wrap(u + g.range(-0.6, 0.6)), v: v + g.range(-0.4, 0.4), h: 1 + g.range(-0.2, 0.6), kind, id, t: 0, pull: 0 });
+    this.pickups.push({ u: wrap(u + g.range(-0.6, 0.6)), v: v + g.range(-0.4, 0.4), h: 1 + g.range(-0.2, 0.6), kind, t: 0, pull: 0 });
   }
 
   private blast(u: number, v: number, r: number, dmg: number): void {
@@ -378,7 +379,7 @@ export class Ascent {
     this.best.drops++;
     this.addScore(T.bulwark.score);
     this.events.push({ t: 'bulwark', u: wrap(I.c + I.w / 2), v: I.row + 1.5, w: I.w });
-    if (this.rng.chance(T.bulwark.graft)) this.drop('graft', I.c + I.w / 2, I.row + 1);
+    if (this.rng.chance(T.bulwark.heap)) this.heap(I.c + I.w / 2, I.row + 1);
     for (let k = 0; k < 6; k++) this.drop(k % 2 ? 'cell' : 'scrap', I.c + this.rng.float() * I.w, I.row + 1);
     this.dirty = 1;
   }
@@ -393,7 +394,7 @@ export class Ascent {
     this.addScore(m.luna ? 900 : 150);
     this.link(m.luna ? 6 : 2);
     this.drop('cell', m.u, m.v); this.drop('scrap', m.u, m.v);
-    if (this.rng.chance(m.luna ? T.moth.lunaGraft : T.moth.graft)) this.drop('graft', m.u, m.v);
+    if (this.rng.chance(m.luna ? T.moth.lunaHeap : T.moth.heap)) this.heap(m.u, m.v);
   }
 
   private rouse(m: Moth): void {
@@ -412,43 +413,25 @@ export class Ascent {
     for (const m of this.moths) if (m.state !== 'sleep') m.hp = 0;
     this.addScore(8000);
     this.events.push({ t: 'queenDie', u: q.u, v: this.v + q.off });
-    for (const k of [-3, 0, 3]) this.drop('graft', q.u + k, this.v + q.off - 2);
+    for (const k of [-3, 0, 3]) this.heap(q.u + k, this.v + q.off - 2);
   }
 
-  /** Something hostile touched the ship. Shield up: nothing. Otherwise a graft pays for it, or the hull does. */
+  /** Something hostile touched the ship. Shield up: nothing. Otherwise a graft soaks it, or the hull does. A worn-out graft stays on and keeps working. */
   hit(): boolean {
     const s = this.ship;
     if (this.shielded || s.iframes > 0 || this.phase !== 'play' || s.dead) return false;
-    const worn = this.grafts.map((g, k) => ({ g, k })).filter((x) => x.g);
+    const worn = this.grafts.map((g, k) => ({ g, k })).filter((x) => x.g && x.g.hp > 0);
     const pick = worn.find((x) => x.g!.id === 'plate') ?? (worn.length ? worn[this.rng.int(worn.length)] : null);
     s.iframes = T.ship.iframes;
     this.chain = 0;
     this.events.push({ t: 'hit', u: s.u, v: this.v, graft: pick?.g?.id ?? '' });
     if (pick) {
-      if (--pick.g!.hp <= 0) {
-        this.grafts[pick.k] = null;
-        this.events.push({ t: 'graftBreak', u: s.u + SLOTS[pick.k].x, v: this.v + SLOTS[pick.k].y, id: pick.g!.id, level: pick.g!.level });
-      }
+      if (--pick.g!.hp <= 0) this.events.push({ t: 'graftSpent', u: s.u + SLOTS[pick.k].x, v: this.v + SLOTS[pick.k].y, id: pick.g!.id });
     } else if (--s.hull <= 0) {
       s.dead = 1; this.phase = 'dead'; this.phaseT = 0;
       this.events.push({ t: 'dead' });
     }
     return true;
-  }
-
-  attach(id: string): void {
-    const s = this.ship, kind = GRAFTS[id].slot;
-    const slots = SLOTS.map((x, k) => ({ k, kind: x.kind })).filter((x) => x.kind === kind).map((x) => x.k);
-    let k = slots.find((i) => !this.grafts[i]);
-    let level = 1;
-    if (k === undefined) {
-      // A second of the same kind welds onto the first; otherwise it takes the most battered slot.
-      const same = slots.filter((i) => this.grafts[i]!.id === id).sort((a, b) => this.grafts[a]!.level - this.grafts[b]!.level)[0];
-      k = same ?? slots.sort((a, b) => this.grafts[a]!.hp - this.grafts[b]!.hp)[0];
-      if (same !== undefined) level = Math.min(3, this.grafts[same]!.level + 1);
-    }
-    this.grafts[k] = this.graft(id, level);
-    this.events.push({ t: 'graft', u: s.u + SLOTS[k].x, v: this.v + SLOTS[k].y, id, level });
   }
 
   // ------------------------------------------------------------------ step
@@ -908,13 +891,12 @@ export class Ascent {
     const s = this.ship, coil = this.has('coil'), reach = T.pickup.reach * (coil ? 1.6 + 0.4 * coil.level : 1) * (this.rampage ? 1.6 : 1);
     this.pickups = this.pickups.filter((p) => {
       p.t++;
-      const x = du(s.u, p.u), y = this.v - p.v, d = Math.hypot(x, y), r = p.kind === 'graft' ? reach * 1.3 : reach;
-      if (d < r && p.t > 14 && this.phase === 'play') p.pull = Math.min(1, p.pull + 0.05); else p.pull *= 0.94;
+      const x = du(s.u, p.u), y = this.v - p.v, d = Math.hypot(x, y);
+      if (d < reach && p.t > 14 && this.phase === 'play') p.pull = Math.min(1, p.pull + 0.05); else p.pull *= 0.94;
       p.v += (-T.pickup.fall * (1 - p.pull)) * DT;
       p.u = wrap(p.u + (x / (d || 1)) * p.pull * 24 * DT); p.v += ((y / (d || 1)) * 24 + this.climb) * p.pull * DT; p.h += (1 - p.h) * p.pull * 0.2;
       if (d < 1.1 && p.t > 14 && this.phase === 'play') {
-        if (p.kind === 'graft') this.attach(p.id);
-        else if (p.kind === 'cell') {
+        if (p.kind === 'cell') {
           const was = this.meter; this.meter = Math.min(T.meter.max, this.meter + T.meter.perCell);
           if (was < T.meter.max && this.meter >= T.meter.max) this.events.push({ t: 'rampageReady' });
           this.events.push({ t: 'cell', u: p.u, v: p.v });

@@ -42,7 +42,7 @@ export class View {
   private P: Record<string, Pool>;
   /** Standing wreckage keeps its instances until the grid changes; the rest is refilled every frame. */
   private still: Pool[]; private live: Pool[];
-  private ship = new THREE.Group(); private body: THREE.Mesh; private mounts: THREE.Mesh[] = []; private graftGeos: Record<string, THREE.BufferGeometry> = {}; private loose: THREE.Mesh[] = [];
+  private ship = new THREE.Group(); private body: THREE.Mesh; private mounts: THREE.Mesh[] = []; private graftGeos: Record<string, THREE.BufferGeometry> = {};
   private hulks: THREE.Mesh[] = []; private far: THREE.Mesh[] = []; private gate: THREE.Mesh; private hulkGeos: THREE.BufferGeometry[];
   private queen = new THREE.Group(); private qWings: THREE.Mesh[] = [];
   private stamp = -1; private hot = new Map<number, number>(); private roosts = new Map<number, { u: number; v: number; a: number }>();
@@ -68,15 +68,14 @@ export class View {
       bulwark: add(G.bulwarkGeo(), this.iron, 60, true), shoulderL: add(G.shoulderGeo(-1), this.iron, 24, true), shoulderR: add(G.shoulderGeo(1), this.iron, 24, true), engine: add(G.engineGeo(), this.iron, 60), roost: add(G.roostGeo(), G.hullMaterial({ scale: 0.9, rust: 0.8, metal: 0.35, rough: 0.7 }), 40),
       moth: add(G.mothBodyGeo(false), H, 60), wingL: add(G.mothWingGeo(-1, false), H, 60), wingR: add(G.mothWingGeo(1, false), H, 60), luna: add(G.mothBodyGeo(true), H, 16), lunaL: add(G.mothWingGeo(-1, true), H, 16), lunaR: add(G.mothWingGeo(1, true), H, 16),
       flame: add(flameGeo(), flameMaterial(), 140), ray: add(beamGeo(), flameMaterial(true), 40),
-      bolt: add(new THREE.BoxGeometry(1, 1, 1), basic, 260), scrap: add(scrapGeo(), H, 100), cell: add(cellGeo(), H, 100), shot: add(new THREE.PlaneGeometry(1, 1), markMaterial(true), 270), mark: add(new THREE.PlaneGeometry(1, 1), markMaterial(false), 110),
+      bolt: add(new THREE.BoxGeometry(1, 1, 1), basic, 260), scrap: add(scrapGeo(), H, 100), cell: add(cellGeo(), H, 100), shot: add(new THREE.PlaneGeometry(1, 1), markMaterial(), 270),
     };
-    this.P.mark.mesh.renderOrder = 7; this.P.shot.mesh.renderOrder = 8;
+    this.P.shot.mesh.renderOrder = 8;
     const K = this.P; this.still = [K.girder0, K.girder1, K.plate0, K.plate1, K.plate2, K.window, K.crate, K.tank, K.fill, K.block]; this.live = Object.values(K).filter((p) => !this.still.includes(p));
     this.body = new THREE.Mesh(G.shipGeo(), G.hullMaterial({ whole: true, scale: 2.6, rust: 0.18, metal: 0.5, rough: 0.42 })); this.ship.add(this.body); S.add(this.ship);
     for (const id of Object.keys(GRAFTS)) this.graftGeos[id] = G.graftGeo(id);
     const gm = G.hullMaterial({ whole: true, scale: 3, rust: 0.2, metal: 0.55, rough: 0.4 });
     SLOTS.forEach(() => { const m = new THREE.Mesh(this.graftGeos.vulcan, gm); m.visible = false; this.mounts.push(m); this.ship.add(m); });
-    for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(this.graftGeos.vulcan, gm); m.visible = false; this.loose.push(m); S.add(m); }
     this.dead.color.setHex(0x8b93a6); this.hulkGeos = [0, 1, 2, 3, 4, 5].map((k) => G.hulkGeo(k));
     for (let k = 0; k < 11; k++) { const m = new THREE.Mesh(this.hulkGeos[k % 6], this.dead); this.hulks.push(m); S.add(m); }
     for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(this.hulkGeos[(k * 5 + 1) % 6], this.dead); this.far.push(m); S.add(m); }
@@ -117,8 +116,7 @@ export class View {
       else if (e.t === 'wake') S.emit(p.x, p.y, p.z, 7, 4, 0.6, 0.16, C(0xffd59a), 1.5, { fall: 2 });
       else if (e.t === 'mothDie') { D.emit(p.x, p.y, p.z, e.luna ? 14 : 7, 9, 0.4, C(e.luna ? 0x9fc9b4 : 0x8a7864), 0.7); S.emit(p.x, p.y, p.z, e.luna ? 50 : 24, 12, 0.5, 0.3, C(e.luna ? 0x9dffc4 : 0xffa84a), 2.2); this.boom(p, e.luna ? 0x9dffc4 : 0xffa84a, 50); this.trauma = min(1, this.trauma + 0.1); }
       else if (e.t === 'hit') { this.hurt = 1; this.trauma = 1; this.kick = 0.55 * g; S.emit(p.x, p.y, p.z, 40, 14, 0.6, 0.28, C(0xff4a5a), 2.4); this.boom(p, 0xff3355, 110); }
-      else if (e.t === 'graftBreak') D.emit(p.x, p.y, p.z, 10, 9, 0.4, C(GRAFTS[e.id].color), 0.6);
-      else if (e.t === 'graft') { S.emit(p.x, p.y, p.z, 30, 8, 0.6, 0.22, C(GRAFTS[e.id].color), 2.2, { fall: 0 }); this.boom(p, GRAFTS[e.id].color, 60); }
+      else if (e.t === 'graftSpent') D.emit(p.x, p.y, p.z, 10, 9, 0.4, C(GRAFTS[e.id].color), 0.6);
       else if (e.t === 'cell' || e.t === 'scrap') S.emit(p.x, p.y, p.z, 2, 3, 0.25, 0.16, C(e.t === 'cell' ? 0x5ef2ff : 0xffc24a), 1.6, { fall: 0 });
       else if (e.t === 'engine') { D.emit(p.x, p.y, p.z, 9, 8, 0.45, C(G.INK.steel), 1); S.emit(p.x, p.y, p.z, 40, 13, 0.6, 0.32, C(0x7ff2ff), 2.4); this.boom(p, 0x7ff2ff, 90); this.trauma = min(1, this.trauma + 0.2); }
       else if (e.t === 'bulwark') { this.trauma = 1; for (let k = 0; k < e.w; k++) { this.pos(e.u - e.w / 2 + k + 0.5, e.v - 1.5, 1, p); S.emit(p.x, p.y, p.z, 14, 12, 0.7, 0.4, C(0xffa03a), 2); } this.boom(p, 0xffb45a, 180); }
@@ -160,7 +158,7 @@ export class View {
     const on = a.shielded && a.phase === 'play', dimTo = this.o.gentle ? 0.4 : 1;
     this.dark += ((s.shield > 0 ? 1 : a.rampage > 0 ? 0.45 : s.charge > 0 ? s.charge * 0.55 : 0) * dimTo - this.dark) * min(1, dt * (on ? 22 : 9));
     this.white = max(0, this.white - dt * 1.4); if (a.phase === 'gate') this.white = max(this.white, smooth(T.round.outro - 45, T.round.outro - 2, a.phaseT));
-    const P = this.post; P.kick = this.kick; P.dark = this.dark; P.hurt = max(this.hurt, a.phase === 'dead' ? 0.5 : 0, s.hull === 1 && !a.grafts.some(Boolean) ? 0.18 + 0.12 * sin(t * 6) : 0); P.white = this.white; P.centre.set(this.at.x, 1 - this.at.y);
+    const P = this.post; P.kick = this.kick; P.dark = this.dark; P.hurt = max(this.hurt, a.phase === 'dead' ? 0.5 : 0, s.hull === 1 && !a.grafts.some((g) => g && g.hp > 0) ? 0.18 + 0.12 * sin(t * 6) : 0); P.white = this.white; P.centre.set(this.at.x, 1 - this.at.y);
     if (!this.quiet) P.render(t, max(0.08, this.at.r * 1.05));
   }
   private hangT = 0; private c1 = new THREE.Color(); private introLeft = -1;
@@ -252,7 +250,7 @@ export class View {
     a.grafts.forEach((g, k) => {
       const m = this.mounts[k]; m.visible = !!g; if (!g) return;
       m.geometry = this.graftGeos[g.id]; const o = SLOTS[k]; m.position.set(o.x, 0.12, -o.y); m.scale.setScalar(0.95 + g.level * 0.16); m.rotation.set(0, g.id === 'saw' ? t * 26 : 0, 0);
-      if (g.hp === 1 && Math.random() < 0.12) { const p = m.getWorldPosition(this.v2); this.sparks.emit(p.x, p.y, p.z, 1, 3, 0.3, 0.14, this.c1.setHex(0xffb24d), 1.6); }
+      if (g.hp <= 1 && Math.random() < (g.hp ? 0.12 : 0.3)) { const p = m.getWorldPosition(this.v2); this.sparks.emit(p.x, p.y, p.z, 1, 3, 0.3, 0.14, this.c1.setHex(0xffb24d), 1.6); }
     });
   }
 
@@ -363,15 +361,9 @@ export class View {
     o.scale.setScalar(1);
   }
   private drawPickups(a: Ascent, t: number): void {
-    const P = this.P, o = this.tmp; let k = 0;
-    for (const m of this.loose) m.visible = false;
+    const P = this.P, o = this.tmp;
     for (const q of a.pickups) {
       const p = this.pos(q.u, q.v, q.h);
-      if (q.kind === 'graft') {
-        const m = this.loose[k++]; if (!m) continue; const c = this.c1.setHex(GRAFTS[q.id].color); m.visible = true; m.geometry = this.graftGeos[q.id]; m.position.copy(p); m.rotation.set(0, 0, 0); m.rotateZ(ang(q.u)); m.rotateY(t * 2.4); m.rotateX(0.5); m.scale.setScalar(1.5);
-        o.position.copy(p); o.rotation.set(0, 0, 0); o.scale.setScalar(2.5 + sin(t * 6) * 0.2); o.updateMatrix(); P.mark.put(o.matrix, c.r, c.g, c.b); o.scale.setScalar(1);
-        continue;
-      }
       const cell = q.kind === 'cell';
       o.position.copy(p); o.rotation.set(t * 3 + q.u, t * 2.3, 0); o.scale.setScalar(1.25); o.updateMatrix(); (cell ? P.cell : P.scrap).put(o.matrix);
       // A line back to the ship on anything the magnet has hold of: it is coming because you are pulling it.
